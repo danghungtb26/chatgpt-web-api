@@ -1,0 +1,27 @@
+.git
+.github
+.env
+.env.*
+*.cookie
+*.token
+*.log
+auth.json
+
+# Local gateway runtime state and data stores.
+/.gptweb2api.pid
+/.gptweb2api-state.json
+/.gptweb2api-state.json.wal
+/.gptweb2api-state-*.tmp
+/.gptweb2api-api/
+/.gptweb2api-files/
+
+# Browser relay runtime profiles and credential-safe diagnostics.
+/tools/browser-relay/.profile/
+/tools/browser-relay/.profile.worker-*/
+/tools/browser-relay/diagnostic.*
+/tools/browser-relay/*-diagnostic.json
+/tools/browser-relay/*-diagnostic.json.tmp
+
+dist
+bin
+coverage.out

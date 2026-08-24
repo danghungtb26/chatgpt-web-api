@@ -1,0 +1,12 @@
+{
+  "name": "gptweb2api-browser-relay",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node supervisor.mjs",
+    "test": "node --test stable-behavior.test.mjs handler-guard.test.mjs browser-route.test.mjs route-safety.test.mjs assistant-text.test.mjs assistant-progress.test.mjs composer-messages.test.mjs composer-input.test.mjs chat-attachments.test.mjs browser-worker-policy.test.mjs frontend-errors.test.mjs relay-scheduler.test.mjs reliability-controller.test.mjs transient-frontend-retry.test.mjs request-id.test.mjs durable-json-state.test.mjs relay-stream.test.mjs composer-rescue.test.mjs conversation-stream.test.mjs assistant-network-rescue.test.mjs protocol-flight-recorder.test.mjs protocol-endpoint-probe.test.mjs prepare-gate-probe.test.mjs"
+  },
+  "dependencies": {
+    "playwright-core": "^1.54.0"
+  }
+}

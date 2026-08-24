@@ -1,0 +1,934 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "gptweb2api OpenAI-Compatible Text API",
+    "version": "0.1.0-experimental",
+    "description": "Schema for the implemented legacy Completions, Chat Completions, Responses, image-input, local Files/input_file, and single-image generation subset. Stored Responses support local retrieve/delete/input-items. Tools, structured outputs, audio, background processing, remote Platform storage, sampling controls, and token accounting are intentionally excluded."
+  },
+  "servers": [
+    {
+      "url": "http://127.0.0.1:8787",
+      "description": "Default local gateway"
+    }
+  ],
+  "security": [
+    {"bearerAuth": []},
+    {}
+  ],
+  "paths": {
+    "/v1/models": {
+      "get": {
+        "operationId": "listModels",
+        "summary": "List the authenticated account's real selectable models.",
+        "responses": {
+          "200": {
+            "description": "Model list",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+              "X-GPTWeb-Models-Source": {"schema": {"const": "upstream"}}
+            },
+            "content": {
+              "application/json": {"schema": {"$ref": "#/components/schemas/ModelList"}}
+            }
+          },
+          "401": {"$ref": "#/components/responses/Error"},
+          "502": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/v1/models/{model}": {
+      "get": {
+        "operationId": "retrieveModel",
+        "summary": "Retrieve one model from the authenticated account catalog.",
+        "parameters": [
+          {"name": "model", "in": "path", "required": true, "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {
+            "description": "Model",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Model"}}}
+          },
+          "404": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Error"},
+          "502": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/v1/completions": {
+      "post": {
+        "operationId": "createCompletion",
+        "summary": "Create a legacy streaming or non-streaming text completion from one string prompt.",
+        "parameters": [
+          {"$ref": "#/components/parameters/ConversationID"},
+          {"$ref": "#/components/parameters/AssistantMessageID"},
+          {"$ref": "#/components/parameters/ParentMessageID"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CompletionRequest"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "JSON completion or OpenAI-compatible SSE completion chunks according to stream.",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+              "X-GPTWeb-Conversation-ID": {"$ref": "#/components/headers/ConversationID"},
+              "X-GPTWeb-Assistant-Message-ID": {"$ref": "#/components/headers/AssistantMessageID"},
+              "X-GPTWeb-Resolved-Model": {"$ref": "#/components/headers/ResolvedModel"}
+            },
+            "content": {
+              "application/json": {"schema": {"$ref": "#/components/schemas/CompletionResponse"}},
+              "text/event-stream": {"schema": {"type": "string"}}
+            }
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Error"},
+          "429": {"$ref": "#/components/responses/Error"},
+          "502": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/v1/chat/completions": {
+      "get": {
+        "operationId": "listStoredChatCompletions",
+        "summary": "List chat completions created with store=true from local disk.",
+        "parameters": [
+          {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}},
+          {"name": "after", "in": "query", "schema": {"type": "string"}},
+          {"name": "order", "in": "query", "schema": {"enum": ["asc", "desc"], "default": "desc"}}
+        ],
+        "responses": {"200": {"description": "Stored chat completion list", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/StoredChatList"}}}}, "400": {"$ref": "#/components/responses/Error"}, "401": {"$ref": "#/components/responses/Error"}}
+      },
+      "post": {
+        "operationId": "createChatCompletion",
+        "summary": "Create a streaming or non-streaming text chat completion.",
+        "parameters": [
+          {"$ref": "#/components/parameters/ConversationID"},
+          {"$ref": "#/components/parameters/AssistantMessageID"},
+          {"$ref": "#/components/parameters/ParentMessageID"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {"schema": {"$ref": "#/components/schemas/ChatCompletionRequest"}}
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "JSON completion or OpenAI-compatible SSE chunks according to stream.",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+              "X-GPTWeb-Conversation-ID": {"$ref": "#/components/headers/ConversationID"},
+              "X-GPTWeb-Assistant-Message-ID": {"$ref": "#/components/headers/AssistantMessageID"},
+              "X-GPTWeb-Resolved-Model": {"$ref": "#/components/headers/ResolvedModel"}
+            },
+            "content": {
+              "application/json": {"schema": {"$ref": "#/components/schemas/ChatCompletionResponse"}},
+              "text/event-stream": {"schema": {"type": "string"}}
+            }
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Error"},
+          "429": {"$ref": "#/components/responses/Error"},
+          "502": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/v1/chat/completions/{completion_id}": {
+      "parameters": [{"name": "completion_id", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^chatcmpl-"}}],
+      "get": {"operationId": "retrieveStoredChatCompletion", "summary": "Retrieve a locally stored chat completion.", "responses": {"200": {"description": "Stored chat completion", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ChatCompletionResponse"}}}}, "404": {"$ref": "#/components/responses/Error"}}},
+      "post": {"operationId": "updateStoredChatCompletion", "summary": "Replace metadata on a locally stored chat completion.", "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/MetadataUpdate"}}}}, "responses": {"200": {"description": "Updated completion", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ChatCompletionResponse"}}}}, "404": {"$ref": "#/components/responses/Error"}}},
+      "delete": {"operationId": "deleteStoredChatCompletion", "summary": "Delete a locally stored chat completion.", "responses": {"200": {"description": "Deletion confirmation"}, "404": {"$ref": "#/components/responses/Error"}}}
+    },
+    "/v1/chat/completions/{completion_id}/messages": {
+      "get": {"operationId": "listStoredChatMessages", "summary": "List the request and assistant messages retained with a stored completion.", "parameters": [{"name": "completion_id", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^chatcmpl-"}}], "responses": {"200": {"description": "Stored message list"}, "404": {"$ref": "#/components/responses/Error"}}}
+    },
+    "/v1/vision/analyze": {
+      "post": {
+        "operationId": "analyzeImages",
+        "summary": "Analyze one to ten uploaded images with a prompt; convenience endpoint for bots.",
+        "requestBody": {"required": true, "content": {"multipart/form-data": {"schema": {"$ref": "#/components/schemas/VisionAnalyzeRequest"}}}},
+        "responses": {"200": {"description": "Chat Completion JSON or SSE according to stream.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ChatCompletionResponse"}}, "text/event-stream": {"schema": {"type": "string"}}}}, "400": {"$ref": "#/components/responses/Error"}, "429": {"$ref": "#/components/responses/Error"}, "502": {"$ref": "#/components/responses/Error"}, "503": {"$ref": "#/components/responses/Error"}}
+      }
+    },
+    "/v1/files": {
+      "get": {
+        "operationId": "listFiles",
+        "summary": "List files in the bounded local compatibility store.",
+        "parameters": [
+          {"name": "purpose", "in": "query", "schema": {"type": "string"}},
+          {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 10000}},
+          {"name": "after", "in": "query", "schema": {"type": "string"}},
+          {"name": "order", "in": "query", "schema": {"enum": ["asc", "desc"]}}
+        ],
+        "responses": {
+          "200": {"description": "Local file list", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/FileList"}}}},
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "post": {
+        "operationId": "createFile",
+        "summary": "Upload one file to the bounded local compatibility store.",
+        "requestBody": {"required": true, "content": {"multipart/form-data": {"schema": {"$ref": "#/components/schemas/FileUploadRequest"}}}},
+        "responses": {
+          "200": {"description": "Created local file", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/FileObject"}}}},
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/v1/files/{file_id}": {
+      "parameters": [{"name": "file_id", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^file_"}}],
+      "get": {
+        "operationId": "retrieveFile",
+        "responses": {
+          "200": {"description": "Local file metadata", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/FileObject"}}}},
+          "401": {"$ref": "#/components/responses/Error"},
+          "404": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "delete": {
+        "operationId": "deleteFile",
+        "responses": {
+          "200": {"description": "Deletion confirmation", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DeletedFile"}}}},
+          "401": {"$ref": "#/components/responses/Error"},
+          "404": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/v1/files/{file_id}/content": {
+      "get": {
+        "operationId": "downloadFile",
+        "parameters": [{"name": "file_id", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^file_"}}],
+        "responses": {
+          "200": {"description": "Original file bytes", "content": {"application/octet-stream": {"schema": {"type": "string", "contentEncoding": "binary"}}}},
+          "401": {"$ref": "#/components/responses/Error"},
+          "404": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/v1/images/generations": {
+      "post": {
+        "operationId": "createImage",
+        "summary": "Generate one image through the authenticated official ChatGPT frontend.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {"schema": {"$ref": "#/components/schemas/ImageGenerationRequest"}}
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Generated image as base64.",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ImageGenerationResponse"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Error"},
+          "429": {"$ref": "#/components/responses/Error"},
+          "501": {"$ref": "#/components/responses/Error"},
+          "502": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/v1/images/edits": {
+      "post": {
+        "operationId": "createImageEdit",
+        "summary": "Edit one or more supplied images through the authenticated official ChatGPT frontend.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {"schema": {"$ref": "#/components/schemas/ImageEditRequest"}}
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Edited image as base64.",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ImageGenerationResponse"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Error"},
+          "429": {"$ref": "#/components/responses/Error"},
+          "501": {"$ref": "#/components/responses/Error"},
+          "502": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/v1/images/variations": {
+      "post": {
+        "operationId": "createImageVariation",
+        "summary": "Create one base64 image variation from one uploaded image.",
+        "requestBody": {"required": true, "content": {"multipart/form-data": {"schema": {"$ref": "#/components/schemas/ImageVariationRequest"}}}},
+        "responses": {"200": {"description": "Generated variation as base64.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ImageGenerationResponse"}}}}, "400": {"$ref": "#/components/responses/Error"}, "501": {"$ref": "#/components/responses/Error"}, "502": {"$ref": "#/components/responses/Error"}}
+      }
+    },
+    "/v1/conversations": {
+      "post": {
+        "operationId": "createConversation",
+        "summary": "Create a durable local conversation with optional metadata and initial message items.",
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ConversationCreateRequest"}}}},
+        "responses": {"200": {"description": "Created conversation", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Conversation"}}}}, "400": {"$ref": "#/components/responses/Error"}}
+      }
+    },
+    "/v1/conversations/{conversation_id}": {
+      "parameters": [{"name": "conversation_id", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^conv_"}}],
+      "get": {"operationId": "retrieveConversation", "summary": "Retrieve local conversation metadata.", "responses": {"200": {"description": "Conversation", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Conversation"}}}}, "404": {"$ref": "#/components/responses/Error"}}},
+      "post": {"operationId": "updateConversation", "summary": "Replace local conversation metadata.", "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/MetadataUpdate"}}}}, "responses": {"200": {"description": "Updated conversation", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Conversation"}}}}, "404": {"$ref": "#/components/responses/Error"}}},
+      "delete": {"operationId": "deleteConversation", "summary": "Delete a conversation and all of its local items.", "responses": {"200": {"description": "Deletion confirmation"}, "404": {"$ref": "#/components/responses/Error"}}}
+    },
+    "/v1/conversations/{conversation_id}/items": {
+      "parameters": [{"name": "conversation_id", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^conv_"}}],
+      "get": {"operationId": "listConversationItems", "summary": "List message items with after/limit/order pagination.", "parameters": [{"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 100}}, {"name": "after", "in": "query", "schema": {"type": "string"}}, {"name": "order", "in": "query", "schema": {"enum": ["asc", "desc"]}}], "responses": {"200": {"description": "Item list", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ConversationItemList"}}}}, "404": {"$ref": "#/components/responses/Error"}}},
+      "post": {"operationId": "createConversationItems", "summary": "Append up to 100 message items atomically.", "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["items"], "properties": {"items": {"type": "array", "maxItems": 100, "items": {"$ref": "#/components/schemas/ConversationItem"}}}}}}}, "responses": {"200": {"description": "Appended items", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ConversationItemList"}}}}, "404": {"$ref": "#/components/responses/Error"}}}
+    },
+    "/v1/conversations/{conversation_id}/items/{item_id}": {
+      "parameters": [{"name": "conversation_id", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^conv_"}}, {"name": "item_id", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^msg_"}}],
+      "get": {"operationId": "retrieveConversationItem", "summary": "Retrieve one local conversation item.", "responses": {"200": {"description": "Conversation item", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ConversationItem"}}}}, "404": {"$ref": "#/components/responses/Error"}}},
+      "delete": {"operationId": "deleteConversationItem", "summary": "Delete one local conversation item.", "responses": {"200": {"description": "Deletion confirmation"}, "404": {"$ref": "#/components/responses/Error"}}}
+    },
+    "/v1/uploads": {
+      "post": {"operationId": "createUpload", "summary": "Create a one-hour multipart upload capped at 25 MiB.", "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/UploadCreateRequest"}}}}, "responses": {"200": {"description": "Pending upload", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Upload"}}}}, "400": {"$ref": "#/components/responses/Error"}}}
+    },
+    "/v1/uploads/{upload_id}/parts": {
+      "post": {"operationId": "addUploadPart", "summary": "Add one binary data part without retaining it in gateway RAM.", "parameters": [{"name": "upload_id", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^upload_"}}], "requestBody": {"required": true, "content": {"multipart/form-data": {"schema": {"type": "object", "required": ["data"], "properties": {"data": {"type": "string", "contentEncoding": "binary"}}}}}}, "responses": {"200": {"description": "Created upload part", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/UploadPart"}}}}, "400": {"$ref": "#/components/responses/Error"}, "404": {"$ref": "#/components/responses/Error"}}}
+    },
+    "/v1/uploads/{upload_id}/complete": {
+      "post": {"operationId": "completeUpload", "summary": "Assemble ordered parts into a local File object.", "parameters": [{"name": "upload_id", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^upload_"}}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["part_ids"], "properties": {"part_ids": {"type": "array", "minItems": 1, "maxItems": 1000, "items": {"type": "string", "pattern": "^part_"}}}}}}}, "responses": {"200": {"description": "Completed upload with File object", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Upload"}}}}, "400": {"$ref": "#/components/responses/Error"}, "404": {"$ref": "#/components/responses/Error"}}}
+    },
+    "/v1/uploads/{upload_id}/cancel": {
+      "post": {"operationId": "cancelUpload", "summary": "Cancel a pending upload and remove its part files.", "parameters": [{"name": "upload_id", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^upload_"}}], "responses": {"200": {"description": "Cancelled upload", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Upload"}}}}, "400": {"$ref": "#/components/responses/Error"}, "404": {"$ref": "#/components/responses/Error"}}}
+    },
+    "/v1/batches": {
+      "get": {"operationId": "listBatches", "summary": "List local disk-backed batches.", "parameters": [{"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 100}}, {"name": "after", "in": "query", "schema": {"type": "string"}}, {"name": "order", "in": "query", "schema": {"enum": ["asc", "desc"]}}], "responses": {"200": {"description": "Batch list", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BatchList"}}}}}},
+      "post": {"operationId": "createBatch", "summary": "Run JSONL requests sequentially from a local purpose=batch file.", "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BatchCreateRequest"}}}}, "responses": {"200": {"description": "Created batch", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Batch"}}}}, "400": {"$ref": "#/components/responses/Error"}}}
+    },
+    "/v1/batches/{batch_id}": {
+      "get": {"operationId": "retrieveBatch", "summary": "Retrieve local batch status and output file ID.", "parameters": [{"name": "batch_id", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^batch_"}}], "responses": {"200": {"description": "Batch", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Batch"}}}}, "404": {"$ref": "#/components/responses/Error"}}}
+    },
+    "/v1/batches/{batch_id}/cancel": {
+      "post": {"operationId": "cancelBatch", "summary": "Request cancellation; the single worker stops between JSONL lines.", "parameters": [{"name": "batch_id", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^batch_"}}], "responses": {"200": {"description": "Cancelling batch", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Batch"}}}}, "400": {"$ref": "#/components/responses/Error"}, "404": {"$ref": "#/components/responses/Error"}}}
+    },
+    "/v1/responses": {
+      "post": {
+        "operationId": "createResponse",
+        "summary": "Create a streaming or non-streaming text Response.",
+        "parameters": [
+          {"$ref": "#/components/parameters/ConversationID"},
+          {"$ref": "#/components/parameters/AssistantMessageID"},
+          {"$ref": "#/components/parameters/ParentMessageID"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {"schema": {"$ref": "#/components/schemas/ResponsesRequest"}}
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "JSON Response object or official-style Responses SSE lifecycle events according to stream.",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+              "X-GPTWeb-Conversation-ID": {"$ref": "#/components/headers/ConversationID"},
+              "X-GPTWeb-Assistant-Message-ID": {"$ref": "#/components/headers/AssistantMessageID"},
+              "X-GPTWeb-Resolved-Model": {"$ref": "#/components/headers/ResolvedModel"}
+            },
+            "content": {
+              "application/json": {"schema": {"$ref": "#/components/schemas/ResponseObject"}},
+              "text/event-stream": {"schema": {"type": "string"}}
+            }
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Error"},
+          "429": {"$ref": "#/components/responses/Error"},
+          "502": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/v1/responses/{response_id}": {
+      "parameters": [
+        {"name": "response_id", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^resp_"}}
+      ],
+      "get": {
+        "operationId": "retrieveResponse",
+        "summary": "Retrieve a locally stored completed Response.",
+        "responses": {
+          "200": {"description": "Stored Response object", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ResponseObject"}}}},
+          "401": {"$ref": "#/components/responses/Error"},
+          "404": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "delete": {
+        "operationId": "deleteResponse",
+        "summary": "Delete a locally stored Response and its continuation mapping.",
+        "responses": {
+          "200": {"description": "Deletion confirmation", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DeletedResponse"}}}},
+          "401": {"$ref": "#/components/responses/Error"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "500": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/v1/responses/{response_id}/input_items": {
+      "get": {
+        "operationId": "listResponseInputItems",
+        "summary": "List stored text input items for a Response.",
+        "parameters": [
+          {"name": "response_id", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^resp_"}},
+          {"name": "after", "in": "query", "schema": {"type": "string"}},
+          {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}},
+          {"name": "order", "in": "query", "schema": {"type": "string", "enum": ["asc", "desc"], "default": "desc"}}
+        ],
+        "responses": {
+          "200": {"description": "Input item list", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ResponseInputItemList"}}}},
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Error"},
+          "404": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/v1/responses/{response_id}/input_items/{input_item_id}": {
+      "get": {
+        "operationId": "retrieveResponseInputItem",
+        "summary": "Retrieve one stored input item from a Response.",
+        "parameters": [
+          {"name": "response_id", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^resp_"}},
+          {"name": "input_item_id", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^msg_"}}
+        ],
+        "responses": {
+          "200": {"description": "Stored input item", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ResponseInputItem"}}}},
+          "401": {"$ref": "#/components/responses/Error"},
+          "404": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Local GPTWEB_API_KEY when configured."
+      }
+    },
+    "parameters": {
+      "ConversationID": {
+        "name": "X-GPTWeb-Conversation-ID",
+        "in": "header",
+        "required": false,
+        "description": "Use with an assistant or parent message ID for explicit Web continuation.",
+        "schema": {"type": "string"}
+      },
+      "AssistantMessageID": {
+        "name": "X-GPTWeb-Assistant-Message-ID",
+        "in": "header",
+        "required": false,
+        "schema": {"type": "string"}
+      },
+      "ParentMessageID": {
+        "name": "X-GPTWeb-Parent-Message-ID",
+        "in": "header",
+        "required": false,
+        "schema": {"type": "string"}
+      }
+    },
+    "headers": {
+      "RequestID": {"schema": {"type": "string", "pattern": "^req_"}},
+      "ConversationID": {"schema": {"type": "string"}},
+      "AssistantMessageID": {"schema": {"type": "string"}},
+      "ResolvedModel": {"schema": {"type": "string"}}
+    },
+    "responses": {
+      "Error": {
+        "description": "OpenAI-style JSON error response.",
+        "headers": {
+          "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+          "Retry-After": {"schema": {"type": "string"}}
+        },
+        "content": {
+          "application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}
+        }
+      }
+    },
+    "schemas": {
+      "ErrorResponse": {
+        "type": "object",
+        "required": ["error"],
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": ["message", "type"],
+            "additionalProperties": false,
+            "properties": {
+              "message": {"type": "string"},
+              "type": {"type": "string"},
+              "param": {"type": ["string", "null"]},
+              "code": {"type": "string"}
+            }
+          }
+        }
+      },
+      "Model": {
+        "type": "object",
+        "required": ["id", "object", "owned_by"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"type": "string"},
+          "object": {"const": "model"},
+          "owned_by": {"const": "chatgpt-web"}
+        }
+      },
+      "ModelList": {
+        "type": "object",
+        "required": ["object", "data"],
+        "additionalProperties": false,
+        "properties": {
+          "object": {"const": "list"},
+          "data": {"type": "array", "items": {"$ref": "#/components/schemas/Model"}}
+        }
+      },
+      "TextPart": {
+        "type": "object",
+        "required": ["type", "text"],
+        "additionalProperties": false,
+        "properties": {
+          "type": {"enum": ["text", "input_text"]},
+          "text": {"type": "string"}
+        }
+      },
+      "ImagePart": {
+        "type": "object",
+        "required": ["type", "image_url"],
+        "additionalProperties": true,
+        "properties": {
+          "type": {"enum": ["image_url", "input_image"]},
+          "image_url": {
+            "oneOf": [
+              {"type": "string", "anyOf": [{"pattern": "^data:image/(png|jpeg|gif|webp);base64,"}, {"format": "uri", "pattern": "^https://"}]},
+              {"type": "object", "required": ["url"], "properties": {"url": {"type": "string", "anyOf": [{"pattern": "^data:image/(png|jpeg|gif|webp);base64,"}, {"format": "uri", "pattern": "^https://"}]}}}
+            ]
+          },
+          "detail": {"enum": ["auto", "low", "high", "original"]}
+        }
+      },
+      "FilePart": {
+        "type": "object",
+        "required": ["type", "file_id"],
+        "additionalProperties": false,
+        "properties": {
+          "type": {"const": "input_file"},
+          "file_id": {"type": "string", "pattern": "^file_"}
+        }
+      },
+      "Message": {
+        "type": "object",
+        "required": ["role", "content"],
+        "additionalProperties": false,
+        "properties": {
+          "role": {"enum": ["developer", "system", "user", "assistant"]},
+          "content": {
+            "oneOf": [
+              {"type": "string"},
+              {"type": "array", "minItems": 1, "items": {"oneOf": [{"$ref": "#/components/schemas/TextPart"}, {"$ref": "#/components/schemas/ImagePart"}]}}
+            ]
+          }
+        }
+      },
+      "GPTWebMetadata": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "limits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["feature_name", "remaining"],
+              "properties": {
+                "feature_name": {"type": "string"},
+                "remaining": {"type": "number"},
+                "reset_after": {"type": "string"}
+              }
+            }
+          },
+          "progress": {
+            "type": "object",
+            "properties": {
+              "percent": {"type": "number"},
+              "initial_text": {"type": "string"},
+              "finished_text": {"type": "string"},
+              "finished_duration_sec": {"type": "number"},
+              "thinking_effort": {"type": "string"}
+            }
+          }
+        }
+      },
+      "CompletionRequest": {
+        "type": "object",
+        "required": ["prompt"],
+        "additionalProperties": false,
+        "properties": {
+          "model": {"type": "string", "default": "auto"},
+          "prompt": {"type": "string", "minLength": 1},
+          "stream": {"type": "boolean", "default": false},
+          "n": {"const": 1},
+          "best_of": {"const": 1},
+          "echo": {"const": false},
+          "frequency_penalty": {"const": 0},
+          "presence_penalty": {"const": 0},
+          "logprobs": {"const": 0},
+          "logit_bias": {"type": "object", "maxProperties": 0},
+          "stop": {"oneOf": [{"const": ""}, {"type": "array", "maxItems": 0}]},
+          "stream_options": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {"include_usage": {"const": false}}
+          }
+        }
+      },
+      "CompletionResponse": {
+        "type": "object",
+        "required": ["id", "object", "created", "model", "choices"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^cmpl-"},
+          "object": {"const": "text_completion"},
+          "created": {"type": "integer"},
+          "model": {"type": "string"},
+          "choices": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["text", "index", "logprobs", "finish_reason"],
+              "properties": {
+                "text": {"type": "string"},
+                "index": {"const": 0},
+                "logprobs": {"type": "null"},
+                "finish_reason": {"type": ["string", "null"]}
+              }
+            }
+          },
+          "gptweb": {"$ref": "#/components/schemas/GPTWebMetadata"}
+        }
+      },
+      "ChatCompletionRequest": {
+        "type": "object",
+        "required": ["messages"],
+        "additionalProperties": false,
+        "properties": {
+          "model": {"type": "string", "default": "auto"},
+          "messages": {"type": "array", "minItems": 1, "items": {"$ref": "#/components/schemas/Message"}},
+          "stream": {"type": "boolean", "default": false},
+          "n": {"const": 1},
+          "store": {"type": "boolean", "default": false, "description": "Persist the request and completed response in the local API store."},
+          "metadata": {"$ref": "#/components/schemas/Metadata"},
+          "tools": {"type": "array", "maxItems": 0},
+          "tool_choice": {"enum": ["none", "auto"]},
+          "modalities": {"type": "array", "maxItems": 1, "items": {"const": "text"}},
+          "response_format": {
+            "type": "object",
+            "required": ["type"],
+            "additionalProperties": false,
+            "properties": {"type": {"const": "text"}}
+          },
+          "stream_options": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {"include_usage": {"const": false}}
+          }
+        }
+      },
+      "ChatCompletionResponse": {
+        "type": "object",
+        "required": ["id", "object", "created", "model", "choices"],
+        "properties": {
+          "id": {"type": "string"},
+          "object": {"const": "chat.completion"},
+          "created": {"type": "integer"},
+          "model": {"type": "string"},
+          "choices": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["index", "message", "finish_reason"],
+              "properties": {
+                "index": {"const": 0},
+                "message": {
+                  "type": "object",
+                  "required": ["role", "content"],
+                  "properties": {
+                    "role": {"const": "assistant"},
+                    "content": {"type": "string"}
+                  }
+                },
+                "finish_reason": {"type": "string"}
+              }
+            }
+          },
+          "gptweb": {"$ref": "#/components/schemas/GPTWebMetadata"},
+          "metadata": {"$ref": "#/components/schemas/Metadata"}
+        }
+      },
+      "Metadata": {
+        "type": "object",
+        "maxProperties": 16,
+        "additionalProperties": {"type": "string", "maxLength": 512},
+        "propertyNames": {"minLength": 1, "maxLength": 64}
+      },
+      "MetadataUpdate": {
+        "type": "object",
+        "required": ["metadata"],
+        "additionalProperties": false,
+        "properties": {"metadata": {"$ref": "#/components/schemas/Metadata"}}
+      },
+      "StoredChatList": {
+        "type": "object",
+        "required": ["object", "data", "first_id", "last_id", "has_more"],
+        "properties": {"object": {"const": "list"}, "data": {"type": "array", "items": {"$ref": "#/components/schemas/ChatCompletionResponse"}}, "first_id": {"type": ["string", "null"]}, "last_id": {"type": ["string", "null"]}, "has_more": {"type": "boolean"}}
+      },
+      "VisionAnalyzeRequest": {
+        "type": "object",
+        "required": ["image", "prompt"],
+        "additionalProperties": false,
+        "properties": {
+          "image": {"oneOf": [{"type": "string", "contentEncoding": "binary"}, {"type": "array", "minItems": 1, "maxItems": 10, "items": {"type": "string", "contentEncoding": "binary"}}]},
+          "prompt": {"type": "string", "minLength": 1, "maxLength": 32000},
+          "model": {"type": "string", "default": "auto"},
+          "stream": {"type": "boolean", "default": false}
+        }
+      },
+      "ImageVariationRequest": {
+        "type": "object",
+        "required": ["image"],
+        "additionalProperties": false,
+        "properties": {"image": {"type": "string", "contentEncoding": "binary"}, "model": {"type": "string", "default": "auto"}, "n": {"const": 1}, "response_format": {"const": "b64_json"}}
+      },
+      "Conversation": {
+        "type": "object",
+        "required": ["id", "object", "created_at", "metadata"],
+        "properties": {"id": {"type": "string", "pattern": "^conv_"}, "object": {"const": "conversation"}, "created_at": {"type": "integer"}, "metadata": {"$ref": "#/components/schemas/Metadata"}}
+      },
+      "ConversationItem": {
+        "type": "object",
+        "required": ["type", "role", "content"],
+        "properties": {"id": {"type": "string", "pattern": "^msg_"}, "type": {"const": "message"}, "role": {"enum": ["developer", "system", "user", "assistant"]}, "status": {"const": "completed"}, "content": {}, "created_at": {"type": "integer"}}
+      },
+      "ConversationCreateRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {"metadata": {"$ref": "#/components/schemas/Metadata"}, "items": {"type": "array", "maxItems": 100, "items": {"$ref": "#/components/schemas/ConversationItem"}}}
+      },
+      "ConversationItemList": {
+        "type": "object",
+        "required": ["object", "data", "first_id", "last_id", "has_more"],
+        "properties": {"object": {"const": "list"}, "data": {"type": "array", "items": {"$ref": "#/components/schemas/ConversationItem"}}, "first_id": {"type": ["string", "null"]}, "last_id": {"type": ["string", "null"]}, "has_more": {"type": "boolean"}}
+      },
+      "UploadCreateRequest": {
+        "type": "object",
+        "required": ["bytes", "filename", "mime_type", "purpose"],
+        "additionalProperties": false,
+        "properties": {"bytes": {"type": "integer", "minimum": 1, "maximum": 26214400}, "filename": {"type": "string", "maxLength": 255}, "mime_type": {"type": "string", "maxLength": 128}, "purpose": {"type": "string", "maxLength": 64}}
+      },
+      "UploadPart": {
+        "type": "object",
+        "required": ["id", "object", "created_at", "upload_id", "bytes"],
+        "properties": {"id": {"type": "string", "pattern": "^part_"}, "object": {"const": "upload.part"}, "created_at": {"type": "integer"}, "upload_id": {"type": "string", "pattern": "^upload_"}, "bytes": {"type": "integer"}}
+      },
+      "Upload": {
+        "type": "object",
+        "required": ["id", "object", "bytes", "created_at", "expires_at", "filename", "purpose", "status", "mime_type"],
+        "properties": {"id": {"type": "string", "pattern": "^upload_"}, "object": {"const": "upload"}, "bytes": {"type": "integer"}, "created_at": {"type": "integer"}, "expires_at": {"type": "integer"}, "filename": {"type": "string"}, "purpose": {"type": "string"}, "status": {"enum": ["pending", "completed", "cancelled"]}, "mime_type": {"type": "string"}, "file": {"$ref": "#/components/schemas/FileObject"}}
+      },
+      "BatchCreateRequest": {
+        "type": "object",
+        "required": ["input_file_id", "endpoint", "completion_window"],
+        "additionalProperties": false,
+        "properties": {"input_file_id": {"type": "string", "pattern": "^file_"}, "endpoint": {"enum": ["/v1/chat/completions", "/v1/responses", "/v1/completions"]}, "completion_window": {"const": "24h"}, "metadata": {"$ref": "#/components/schemas/Metadata"}}
+      },
+      "Batch": {
+        "type": "object",
+        "required": ["id", "object", "endpoint", "input_file_id", "completion_window", "status", "created_at", "request_counts", "metadata"],
+        "properties": {"id": {"type": "string", "pattern": "^batch_"}, "object": {"const": "batch"}, "endpoint": {"type": "string"}, "input_file_id": {"type": "string"}, "completion_window": {"const": "24h"}, "status": {"enum": ["validating", "in_progress", "finalizing", "completed", "failed", "cancelling", "cancelled", "expired"]}, "output_file_id": {"type": ["string", "null"]}, "error_file_id": {"type": ["string", "null"]}, "created_at": {"type": "integer"}, "request_counts": {"type": "object", "properties": {"total": {"type": "integer"}, "completed": {"type": "integer"}, "failed": {"type": "integer"}}}, "metadata": {"$ref": "#/components/schemas/Metadata"}}
+      },
+      "BatchList": {
+        "type": "object",
+        "required": ["object", "data", "first_id", "last_id", "has_more"],
+        "properties": {"object": {"const": "list"}, "data": {"type": "array", "items": {"$ref": "#/components/schemas/Batch"}}, "first_id": {"type": ["string", "null"]}, "last_id": {"type": ["string", "null"]}, "has_more": {"type": "boolean"}}
+      },
+      "FileObject": {
+        "type": "object",
+        "required": ["id", "object", "bytes", "created_at", "filename", "purpose", "status"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^file_"},
+          "object": {"const": "file"},
+          "bytes": {"type": "integer", "minimum": 1},
+          "created_at": {"type": "integer"},
+          "filename": {"type": "string"},
+          "purpose": {"type": "string"},
+          "status": {"const": "processed"}
+        }
+      },
+      "FileList": {
+        "type": "object",
+        "required": ["object", "data", "first_id", "last_id", "has_more"],
+        "properties": {
+          "object": {"const": "list"},
+          "data": {"type": "array", "items": {"$ref": "#/components/schemas/FileObject"}},
+          "first_id": {"type": ["string", "null"]},
+          "last_id": {"type": ["string", "null"]},
+          "has_more": {"type": "boolean"}
+        }
+      },
+      "FileUploadRequest": {
+        "type": "object",
+        "required": ["file", "purpose"],
+        "additionalProperties": false,
+        "properties": {
+          "file": {"type": "string", "contentMediaType": "application/octet-stream", "contentEncoding": "binary"},
+          "purpose": {"type": "string"}
+        }
+      },
+      "DeletedFile": {
+        "type": "object",
+        "required": ["id", "object", "deleted"],
+        "properties": {"id": {"type": "string", "pattern": "^file_"}, "object": {"const": "file"}, "deleted": {"const": true}}
+      },
+      "ImageGenerationRequest": {
+        "type": "object",
+        "required": ["prompt"],
+        "additionalProperties": false,
+        "properties": {
+          "prompt": {"type": "string", "minLength": 1, "maxLength": 32000},
+          "model": {"type": "string", "default": "auto"},
+          "n": {"const": 1, "default": 1},
+          "response_format": {"const": "b64_json", "default": "b64_json"}
+        }
+      },
+      "ImageGenerationResponse": {
+        "type": "object",
+        "required": ["created", "data"],
+        "properties": {
+          "created": {"type": "integer"},
+          "data": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1,
+            "items": {
+              "type": "object",
+              "required": ["b64_json"],
+              "properties": {"b64_json": {"type": "string", "contentEncoding": "base64"}}
+            }
+          }
+        }
+      },
+      "ImageEditRequest": {
+        "type": "object",
+        "required": ["image", "prompt"],
+        "additionalProperties": false,
+        "properties": {
+          "image": {
+            "oneOf": [
+              {"type": "string", "contentMediaType": "application/octet-stream", "contentEncoding": "binary"},
+              {"type": "array", "minItems": 1, "maxItems": 10, "items": {"type": "string", "contentMediaType": "application/octet-stream", "contentEncoding": "binary"}}
+            ]
+          },
+          "prompt": {"type": "string", "minLength": 1, "maxLength": 32000},
+          "model": {"type": "string", "default": "auto"},
+          "n": {"const": 1, "default": 1},
+          "response_format": {"const": "b64_json", "default": "b64_json"}
+        }
+      },
+      "ResponsesRequest": {
+        "type": "object",
+        "required": ["input"],
+        "additionalProperties": false,
+        "properties": {
+          "model": {"type": "string", "default": "auto"},
+          "input": {
+            "oneOf": [
+              {"type": "string"},
+              {"type": "array", "minItems": 1, "items": {"oneOf": [{"$ref": "#/components/schemas/Message"}, {"$ref": "#/components/schemas/TextPart"}, {"$ref": "#/components/schemas/ImagePart"}, {"$ref": "#/components/schemas/FilePart"}]}}
+            ]
+          },
+          "instructions": {"type": "string", "description": "Fresh responses only."},
+          "stream": {"type": "boolean", "default": false},
+          "previous_response_id": {"type": "string", "pattern": "^resp_"},
+          "conversation": {"oneOf": [{"type": "string", "pattern": "^conv_"}, {"type": "object", "required": ["id"], "properties": {"id": {"type": "string", "pattern": "^conv_"}}}]},
+          "background": {"const": false},
+          "store": {"type": "boolean", "default": true},
+          "tools": {"type": "array", "maxItems": 0},
+          "include": {"type": "array", "maxItems": 0},
+          "text": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "format": {
+                "type": "object",
+                "required": ["type"],
+                "additionalProperties": false,
+                "properties": {"type": {"const": "text"}}
+              }
+            }
+          }
+        }
+      },
+      "ResponseObject": {
+        "type": "object",
+        "required": ["id", "object", "created_at", "status", "model", "output"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^resp_"},
+          "object": {"const": "response"},
+          "created_at": {"type": "number"},
+          "completed_at": {"type": ["number", "null"]},
+          "status": {"const": "completed"},
+          "model": {"type": "string"},
+          "previous_response_id": {"type": "string"},
+          "output": {"type": "array"},
+          "gptweb": {"$ref": "#/components/schemas/GPTWebMetadata"}
+        }
+      },
+      "DeletedResponse": {
+        "type": "object",
+        "required": ["id", "object", "deleted"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^resp_"},
+          "object": {"const": "response"},
+          "deleted": {"const": true}
+        }
+      },
+      "ResponseInputItemList": {
+        "type": "object",
+        "required": ["object", "data", "first_id", "last_id", "has_more"],
+        "properties": {
+          "object": {"const": "list"},
+          "data": {"type": "array", "items": {"$ref": "#/components/schemas/ResponseInputItem"}},
+          "first_id": {"type": ["string", "null"]},
+          "last_id": {"type": ["string", "null"]},
+          "has_more": {"type": "boolean"}
+        }
+      },
+      "ResponseInputItem": {
+        "type": "object",
+        "required": ["id", "type", "role", "status", "content"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^msg_"},
+          "type": {"const": "message"},
+          "role": {"type": "string", "enum": ["system", "user", "assistant"]},
+          "status": {"const": "completed"},
+          "content": {
+            "type": "array",
+            "items": {"oneOf": [{"$ref": "#/components/schemas/TextPart"}, {"$ref": "#/components/schemas/ImagePart"}, {"$ref": "#/components/schemas/FilePart"}]}
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,136 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23.x'
+          cache: false
+      - name: Unit and API tests
+        run: go test ./...
+      - name: Race detector
+        run: go test -race ./...
+      - name: Static analysis
+        run: go vet ./...
+      - name: Validate OpenAPI JSON
+        run: python3 -m json.tool docs/openapi.json >/dev/null
+      - name: Build binary
+        run: CGO_ENABLED=0 go build -trimpath -o /tmp/gptweb2api ./cmd/gptweb2api
+      - name: Cross-build release artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/build-release.sh ci /tmp/gptweb2api-release
+          test "$(find /tmp/gptweb2api-release -maxdepth 1 -type f -name 'gptweb2api_ci_*' | wc -l)" = "5"
+          test "$(find /tmp/gptweb2api-release -maxdepth 1 -type f -name 'gptweb2api-smoke_ci_*' | wc -l)" = "5"
+          (cd /tmp/gptweb2api-release && sha256sum --check SHA256SUMS)
+      - name: Build container image
+        run: docker build -t gptweb2api:ci .
+      - name: Smoke test container
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run -d --rm --name gptweb2api-ci \
+            -p 127.0.0.1:18787:8787 \
+            -e GPTWEB_LISTEN=0.0.0.0:8787 \
+            -e GPTWEB_API_KEY=ci-local-key \
+            gptweb2api:ci
+          trap 'docker stop gptweb2api-ci >/dev/null 2>&1 || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:18787/healthz >/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:18787/healthz)" = "200"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:18787/readyz)" = "503"
+
+  sdk-compat:
+    runs-on: ubuntu-latest
+    env:
+      SDK_BASE_URL: http://127.0.0.1:18788/v1
+      SDK_API_KEY: sdk-fixture-key
+      GPTWEB_SMOKE_BASE_URL: http://127.0.0.1:18788
+      GPTWEB_SMOKE_API_KEY: sdk-fixture-key
+      GPTWEB_SMOKE_MODEL: fixture-model
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23.x'
+          cache: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: test/sdk/python/requirements.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: test/sdk/node/package.json
+      - name: Validate browser relay syntax
+        run: |
+          node --check tools/browser-relay/server.mjs
+          node --test tools/browser-relay/stable-behavior.test.mjs
+      - name: Start deterministic gateway fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          go run ./test/sdkfixture >/tmp/gptweb2api-sdk-fixture.log 2>&1 &
+          echo $! >/tmp/gptweb2api-sdk-fixture.pid
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:18788/healthz >/dev/null; then
+              exit 0
+            fi
+            sleep 1
+          done
+          cat /tmp/gptweb2api-sdk-fixture.log
+          exit 1
+      - name: Gateway live-smoke client against fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          go run ./cmd/gptweb2api-smoke | tee /tmp/gptweb2api-live-smoke.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path('/tmp/gptweb2api-live-smoke.json').read_text())
+          assert report['ok'] is True, report
+          assert len(report['checks']) == 8, report
+          assert all(check['ok'] is True for check in report['checks']), report
+          PY
+          ! grep -q 'sdk-fixture-key' /tmp/gptweb2api-live-smoke.json
+          ! grep -q 'fixture-conversation' /tmp/gptweb2api-live-smoke.json
+          ! grep -q 'fixture-assistant-message' /tmp/gptweb2api-live-smoke.json
+      - name: Install Python SDK
+        run: python -m pip install --disable-pip-version-check -r test/sdk/python/requirements.txt
+      - name: Python SDK smoke
+        run: python test/sdk/python/smoke.py
+      - name: Install Node SDK
+        run: npm install --prefix test/sdk/node --ignore-scripts --no-audit --no-fund
+      - name: Node SDK smoke
+        run: node test/sdk/node/smoke.mjs
+      - name: Go SDK smoke
+        working-directory: test/sdk/go
+        run: |
+          go mod tidy
+          go run .
+      - name: Stop fixture and print log
+        if: always()
+        shell: bash
+        run: |
+          if [[ -f /tmp/gptweb2api-sdk-fixture.pid ]]; then
+            kill "$(cat /tmp/gptweb2api-sdk-fixture.pid)" >/dev/null 2>&1 || true
+          fi
+          cat /tmp/gptweb2api-sdk-fixture.log || true

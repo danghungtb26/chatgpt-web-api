@@ -1,0 +1,8 @@
+{
+  "name": "gptweb2api-sdk-smoke",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "openai": "7.3.0"
+  }
+}

@@ -1,0 +1,29 @@
+.env
+*.cookie
+*.log
+__pycache__/
+*.py[cod]
+
+# Local gateway runtime state and data stores.
+/.gptweb2api.pid
+/.gptweb2api-state.json
+/.gptweb2api-state.json.wal
+/.gptweb2api-state-*.tmp
+/.gptweb2api-api/
+/.gptweb2api-files/
+
+# Browser relay runtime profiles and credential-safe diagnostics.
+/tools/browser-relay/.profile/
+/tools/browser-relay/.profile.worker-*/
+/tools/browser-relay/diagnostic.*
+/tools/browser-relay/*-diagnostic.json
+/tools/browser-relay/*-diagnostic.json.tmp
+/tools/browser-relay/node_modules/
+
+/test/sdk/node/node_modules/
+bin/
+dist/
+.DS_Store
+sse-dump.txt
+sse-resume-*.txt
+payload_dump.json
