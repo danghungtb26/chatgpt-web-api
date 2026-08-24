@@ -32,3 +32,16 @@ func (b requirementsDiagnosticBackend) Stream(ctx context.Context, in chatgpt.Re
 func (b requirementsDiagnosticBackend) Models(ctx context.Context) ([]chatgpt.Model, error) {
 	return b.Backend.Models(ctx)
 }
+
+// GenerateImage forwards image generation to the wrapped transport when it
+// supports one, so wrappers stacked outside this diagnostic layer keep a
+// working generation path in direct-only deployments.
+func (b requirementsDiagnosticBackend) GenerateImage(ctx context.Context, in chatgpt.ImageGenerationRequest) (chatgpt.ImageGenerationResult, error) {
+	type imageBackend interface {
+		GenerateImage(context.Context, chatgpt.ImageGenerationRequest) (chatgpt.ImageGenerationResult, error)
+	}
+	if generator, ok := any(b.Backend).(imageBackend); ok {
+		return generator.GenerateImage(ctx, in)
+	}
+	return chatgpt.ImageGenerationResult{}, errors.New("no configured transport supports image generation")
+}
