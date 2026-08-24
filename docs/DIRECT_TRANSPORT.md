@@ -135,7 +135,7 @@ permanent model-window guarantee.
 | Browser relay | hundreds of MB per Chrome instance | worker pool (default 2–3) |
 
 Six concurrent direct turns complete in parallel (~9 s wall clock on the
-operator's i5-8300H).
+operator test laptop).
 
 ## Debugging
 
