@@ -1,0 +1,32 @@
+name: ChatHub
+on:
+  push:
+    paths:
+      - 'chathub/**'
+      - 'compose.chathub.yaml'
+      - '.github/workflows/chathub.yml'
+  pull_request:
+    paths:
+      - 'chathub/**'
+      - 'compose.chathub.yaml'
+      - '.github/workflows/chathub.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: chathub
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.x'
+          cache: false
+      - run: go mod tidy
+      - run: go test ./...
+      - run: go test -race ./...
+      - run: go vet ./...
+      - run: CGO_ENABLED=0 go build -o /tmp/chathub .
+      - run: docker build -t chathub:ci .

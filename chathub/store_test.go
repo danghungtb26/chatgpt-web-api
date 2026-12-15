@@ -1,0 +1,91 @@
+package main
+
+import (
+ "context"
+ "errors"
+ "net/http/httptest"
+ "path/filepath"
+ "strings"
+ "testing"
+)
+
+type fakeBackend struct{creates,asks int; fail bool}
+func (b *fakeBackend) Create(_ context.Context,scope,binding string)(string,error){
+ b.creates++;if scope==""||binding==""{return "",errUpstream};return "conv_test",nil
+}
+func (b *fakeBackend) Ask(_ context.Context,id,scope,binding,msg string)(string,error){
+ b.asks++;if b.fail{return "",errUpstream};if id!="conv_test"||scope==""||binding==""{return "",errUpstream};return "answer",nil
+}
+func setup(t *testing.T,b Backend)(*Router,string){
+ t.Helper();path:=filepath.Join(t.TempDir(),"mapping.db")
+ r,e:=openRouter(path,b);if e!=nil{t.Fatal(e)}
+ t.Cleanup(func(){r.db.Close()})
+ ctx:=context.Background()
+ if _,e=r.putProject(ctx,Project{ID:"local-erp",Name:"ERP"});e!=nil{t.Fatal(e)}
+ if _,e=r.putRepository(ctx,RepositoryMapping{Repository:"Owner/Repo",ProjectName:"ERP"});e!=nil{t.Fatal(e)}
+ return r,path
+}
+func TestMappingContinuationAndReopen(t *testing.T){
+ b:=&fakeBackend{};r,path:=setup(t,b);ctx:=context.Background()
+ first,e:=r.Ask(ctx,AskRequest{Repository:"owner/repo",IssueID:5,Message:"first"})
+ if e!=nil||first.State!="ready"||first.ProjectID!="local-erp"{t.Fatalf("first: %+v, %v",first,e)}
+ second,e:=r.Ask(ctx,AskRequest{Repository:"OWNER/REPO",IssueID:5,PRID:9,Message:"second"})
+ if e!=nil||second.ID!=first.ID||second.PRID!=9||second.ConversationID!=first.ConversationID{t.Fatalf("second: %+v, %v",second,e)}
+ if b.creates!=1||b.asks!=2{t.Fatal("conversation was not reused")}
+ if _,e=r.putProject(ctx,Project{ID:"other",Name:"Other"});e!=nil{t.Fatal(e)}
+ if _,e=r.putRepository(ctx,RepositoryMapping{Repository:"owner/repo",ProjectID:"other"});e!=nil{t.Fatal(e)}
+ if e=r.db.Close();e!=nil{t.Fatal(e)}
+ r2,e:=openRouter(path,b);if e!=nil{t.Fatal(e)};defer r2.db.Close()
+ third,e:=r2.Ask(ctx,AskRequest{Repository:"owner/repo",PRID:9,Message:"third"})
+ if e!=nil||third.ProjectID!="local-erp"||third.ID!=first.ID{t.Fatalf("third: %+v, %v",third,e)}
+ if _,e=r2.Ask(ctx,AskRequest{Repository:"owner/repo",IssueID:5,PRID:10,Message:"conflict"});!errors.Is(e,errConflict){t.Fatalf("expected conflict: %v",e)}
+}
+func TestPendingSurvivesRestart(t *testing.T){
+ b:=&fakeBackend{};r,path:=setup(t,b);ctx:=context.Background()
+ a:=AskRequest{Repository:"owner/repo",IssueID:1,Message:"hello"}
+ if _,e:=r.Ask(ctx,a);e!=nil{t.Fatal(e)}
+ b.fail=true
+ if _,e:=r.Ask(ctx,a);!errors.Is(e,errPending){t.Fatalf("want pending: %v",e)}
+ if e:=r.db.Close();e!=nil{t.Fatal(e)}
+ r2,e:=openRouter(path,b);if e!=nil{t.Fatal(e)};defer r2.db.Close()
+ b.fail=false
+ if _,e=r2.Ask(ctx,a);!errors.Is(e,errPending){t.Fatalf("pending turn was retried: %v",e)}
+ if b.creates!=1||b.asks!=2{t.Fatal("unexpected duplicate")}
+ rows,e:=r2.mappings(ctx);if e!=nil||len(rows)!=1||rows[0].State!="pending"||rows[0].ConversationID!="conv_test"{t.Fatalf("bad mapping: %+v %v",rows,e)}
+}
+func TestNewMappingPendingPersistsID(t *testing.T){
+ b:=&fakeBackend{fail:true};r,_:=setup(t,b)
+ a:=AskRequest{Repository:"owner/repo",IssueID:1,Message:"hello"}
+ for i:=0;i<2;i++{if _,e:=r.Ask(context.Background(),a);!errors.Is(e,errPending){t.Fatal(e)}}
+ if b.creates!=1||b.asks!=1{t.Fatal("unexpected duplicate")}
+ rows,e:=r.mappings(context.Background());if e!=nil||len(rows)!=1||rows[0].ConversationID!="conv_test"{t.Fatalf("lost created ID: %+v %v",rows,e)}
+}
+func TestRESTAndMCP(t *testing.T){
+ b:=&fakeBackend{};r,_:=setup(t,b);h:=routes(r,"test-key")
+ for _,tc:=range []struct{method,path,body,key,origin,accept string;status int;contains string}{
+  {"GET","/api/v1/projects","","","","",401,"unauthorized"},
+  {"GET","/api/v1/projects","","test-key","https://untrusted.example","",403,"origin"},
+  {"GET","/api/v1/projects","","test-key","","",200,"local-erp"},
+  {"POST","/api/v1/ask",`{"repository":"owner/repo","issue_id":1,"message":"hello"}`,"test-key","","",200,"conv_test"},
+  {"POST","/mcp",`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`,"test-key","","",200,"chatgpt_ask"},
+  {"POST","/mcp",`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"chatgpt_ask","arguments":{"repository":"owner/repo","issue_id":1,"message":"next"}}}`,"test-key","","application/json, text/event-stream",200,"event: message"},
+ }{
+  q:=httptest.NewRequest(tc.method,tc.path,strings.NewReader(tc.body))
+  if tc.key!=""{q.Header.Set("Authorization","Bearer "+tc.key)}
+  if tc.origin!=""{q.Header.Set("Origin",tc.origin)}
+  q.Header.Set("Accept",tc.accept)
+  w:=httptest.NewRecorder();h.ServeHTTP(w,q)
+  if w.Code!=tc.status||!strings.Contains(w.Body.String(),tc.contains){t.Fatalf("%s %s: %d %s",tc.method,tc.path,w.Code,w.Body.String())}
+ }
+ if b.creates!=1||b.asks!=2{t.Fatal("REST/MCP did not share mapping")}
+ if !acceptsSSE("application/json, text/event-stream")||acceptsSSE("text/event-stream;q=0"){t.Fatal("incorrect SSE negotiation")}
+}
+func TestUnknownProjectAndConflictingMappings(t *testing.T){
+ b:=&fakeBackend{};r,_:=setup(t,b);ctx:=context.Background()
+ if _,e:=r.putRepository(ctx,RepositoryMapping{Repository:"owner/new",ProjectName:"Missing"});!errors.Is(e,errProjectNotFound){t.Fatal(e)}
+ if _,e:=r.putProject(ctx,Project{ID:"another",Name:"ERP"});e!=nil{t.Fatal(e)}
+ if _,e:=r.putRepository(ctx,RepositoryMapping{Repository:"owner/new",ProjectName:"ERP"});!errors.Is(e,errProjectAmbiguous){t.Fatal(e)}
+ if _,e:=r.Ask(ctx,AskRequest{Repository:"owner/repo",IssueID:1,Message:"one"});e!=nil{t.Fatal(e)}
+ if _,e:=r.Ask(ctx,AskRequest{Repository:"owner/repo",PRID:2,Message:"two"});e!=nil{t.Fatal(e)}
+ if _,e:=r.Ask(ctx,AskRequest{Repository:"owner/repo",IssueID:1,PRID:2,Message:"merge"});!errors.Is(e,errConflict){t.Fatal(e)}
+}
