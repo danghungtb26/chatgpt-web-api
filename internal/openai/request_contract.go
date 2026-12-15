@@ -232,6 +232,10 @@ func validateCompletionContract(fields map[string]json.RawMessage, req Completio
 }
 
 func validateResponsesContract(fields map[string]json.RawMessage) error {
+	if raw, ok := fields["reasoning"]; ok && string(raw) != "null" {
+		var reasoning map[string]json.RawMessage
+		if json.Unmarshal(raw, &reasoning) != nil || len(reasoning) != 1 || string(reasoning["effort"]) != `"high"` { return invalidParam("reasoning", "only reasoning.effort=high is supported") }
+	}
 	if err := allowFalse(fields, "background"); err != nil {
 		return err
 	}
@@ -268,7 +272,7 @@ func validateResponsesContract(fields map[string]json.RawMessage) error {
 
 	for _, param := range []string{
 		"context_management", "generate", "max_output_tokens", "max_tool_calls", "prompt", "prompt_cache_key",
-		"prompt_cache_retention", "reasoning", "safety_identifier", "service_tier", "temperature", "top_p",
+		"prompt_cache_retention", "safety_identifier", "service_tier", "temperature", "top_p",
 		"truncation", "user",
 	} {
 		if err := rejectNonNull(fields, param); err != nil {

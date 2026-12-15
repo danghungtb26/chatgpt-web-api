@@ -32,6 +32,7 @@ type ImageGenerationResult struct {
 
 type Request struct {
 	Model           string
+	ThinkingEffort  string
 	Turns           []Turn
 	ConversationID  string
 	ParentMessageID string

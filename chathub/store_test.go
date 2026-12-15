@@ -14,7 +14,7 @@ type fakeBackend struct{creates,asks int; fail bool}
 func (b *fakeBackend) Create(_ context.Context,scope,binding string)(string,error){
  b.creates++;if binding==""{return "",errUpstream};return "conv_test",nil
 }
-func (b *fakeBackend) Ask(_ context.Context,id,scope,binding,msg string)(string,error){
+func (b *fakeBackend) Ask(_ context.Context,id,scope,binding,msg,model,effort string)(string,error){
  b.asks++;if b.fail{return "",errUpstream};if id!="conv_test"||binding==""{return "",errUpstream};return "answer",nil
 }
 func setup(t *testing.T,b Backend)(*Router,string){

@@ -635,6 +635,7 @@ func buildConversationPayload(in Request, timezone string, timezoneOffsetMin int
 	if continuing {
 		payload["conversation_id"] = strings.TrimSpace(in.ConversationID)
 	}
+	if in.ThinkingEffort != "" { payload["thinking_effort"] = in.ThinkingEffort }
 	return payload
 }
 

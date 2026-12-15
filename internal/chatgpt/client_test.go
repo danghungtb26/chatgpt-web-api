@@ -11,6 +11,11 @@ import (
 	"time"
 )
 
+func TestConversationPayloadThinkingEffort(t *testing.T) {
+	p := buildConversationPayload(Request{Model: "gpt-6-2-thinking", ThinkingEffort: "extended", Turns: []Turn{{Role: "user", Text: "hi"}}}, "UTC", 0)
+	if p["thinking_effort"] != "extended" { t.Fatalf("unexpected effort: %v", p["thinking_effort"]) }
+}
+
 func TestParseSSECumulativeToDelta(t *testing.T) {
 	input := strings.Join([]string{
 		`data: {"message":{"author":{"role":"assistant"},"content":{"parts":["Hello"]},"status":"in_progress"}}`,

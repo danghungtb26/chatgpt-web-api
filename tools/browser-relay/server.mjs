@@ -900,6 +900,7 @@ async function routeChatGPTRequest(route) {
 				const payload = request.postDataJSON();
 				if (payload && typeof payload === "object") {
 					if (activeModel !== "auto" && "model" in payload) payload.model = activeModel;
+					if (streamConversation && worker.activeThinkingEffort) payload.thinking_effort = worker.activeThinkingEffort;
 					if (streamConversation) applyChatPayload(worker, payload);
 					postData = JSON.stringify(payload);
 					delete headers["content-length"];
@@ -1515,6 +1516,7 @@ async function uploadFiles(p, files) {
 
 async function runChat(worker, input, { emitText = null } = {}) {
 	worker.activeModel = String(input.model || "auto").trim() || "auto";
+	worker.activeThinkingEffort = input.thinking_effort === "extended" ? "extended" : "";
 	const operation = {
 		startedAt: Date.now(),
 		messages: Array.isArray(input.messages) ? input.messages : [],
@@ -1554,6 +1556,7 @@ async function runChat(worker, input, { emitText = null } = {}) {
 		operation.routeFailure.close();
 		if (worker.activeChat === operation) worker.activeChat = null;
 		worker.activeModel = null;
+		worker.activeThinkingEffort = null;
 	}
 }
 

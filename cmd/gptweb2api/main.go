@@ -25,6 +25,14 @@ const defaultShutdownTimeout = 15 * time.Second
 
 var shutdownTimeout = defaultShutdownTimeout
 
+type staticCredentials struct {
+	snapshot chatgpt.CredentialSnapshot
+}
+
+func (s staticCredentials) Current(context.Context) (chatgpt.CredentialSnapshot, error) {
+	return s.snapshot, nil
+}
+
 func main() {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
 	if err := run(); err != nil {
@@ -88,7 +96,9 @@ func run() error {
 	accountID := strings.TrimSpace(cfg.ChatGPTAccountID)
 	oauthFile := strings.TrimSpace(os.Getenv("GPTWEB_OAUTH_TOKEN_FILE"))
 	var credentials chatgpt.CredentialSource
-	if oauthFile != "" && accessToken == "" {
+	if accessToken != "" {
+		credentials = staticCredentials{snapshot: chatgpt.CredentialSnapshot{AccessToken: accessToken, AccountID: accountID}}
+	} else if oauthFile != "" {
 		fileCredentials := &chatgpt.FileCredentialSource{
 			Path:              expandHome(oauthFile),
 			AccountIDOverride: accountID,

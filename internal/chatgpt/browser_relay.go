@@ -165,7 +165,7 @@ func (b BrowserRelayBackend) Stream(ctx context.Context, in Request, emit func(E
 	// rewrites the official frontend request. In particular, public gpt-5.6
 	// must select the explicit Sol catalog route in either transport.
 	relayModel := resolveWebModelSlug(in.Model)
-	payload, err := json.Marshal(map[string]any{"model": relayModel, "messages": messages, "conversation_id": in.ConversationID, "attachments": in.Attachments})
+	payload, err := json.Marshal(map[string]any{"model": relayModel, "thinking_effort": in.ThinkingEffort, "messages": messages, "conversation_id": in.ConversationID, "attachments": in.Attachments})
 	if err != nil {
 		return fmt.Errorf("encode browser relay request: %w", err)
 	}

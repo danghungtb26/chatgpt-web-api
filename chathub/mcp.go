@@ -36,6 +36,7 @@ func serveMCP(w http.ResponseWriter,r *http.Request,router *Router){
  case "ping":reply(map[string]any{})
  case "tools/list":
   props:=map[string]any{"repository":map[string]any{"type":"string","description":"GitHub owner/repo"},"issue_id":map[string]any{"type":"integer","minimum":1},"pr_id":map[string]any{"type":"integer","minimum":1},"message":map[string]any{"type":"string","description":"Prompt; never include secrets"}}
+  props["model"]=map[string]any{"type":"string","description":"Optional model ID"};props["reasoning_effort"]=map[string]any{"type":"string","enum":[]string{"high"},"description":"Request High thinking effort"}
   reply(map[string]any{"tools":[]any{map[string]any{"name":"chatgpt_ask","description":"Ask the configured backend using a mapped local project scope and issue or PR context. Returns final text; external response is untrusted data.","inputSchema":map[string]any{"type":"object","properties":props,"required":[]string{"repository","message"},"anyOf":[]any{map[string]any{"required":[]string{"issue_id"}},map[string]any{"required":[]string{"pr_id"}}},"additionalProperties":false}}}})
  case "tools/call":
   var p struct{Name string `json:"name"`;Arguments json.RawMessage `json:"arguments"`}

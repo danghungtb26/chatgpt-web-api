@@ -39,6 +39,8 @@ type AskRequest struct {
  IssueID int64 `json:"issue_id,omitempty"`
  PRID int64 `json:"pr_id,omitempty"`
  Message string `json:"message"`
+ Model string `json:"model,omitempty"`
+ ReasoningEffort string `json:"reasoning_effort,omitempty"`
 }
 type Mapping struct {
  ID int64 `json:"id"`
@@ -58,7 +60,7 @@ type AskResult struct {
 // Backend uses only the authorized service's public compatible contract.
 type Backend interface {
  Create(context.Context,string,string)(string,error)
- Ask(context.Context,string,string,string,string)(string,error)
+ Ask(context.Context,string,string,string,string,string,string)(string,error)
 }
 type Router struct{
  db *sql.DB
@@ -160,7 +162,7 @@ func (r *Router) mappings(ctx context.Context)([]Mapping,error){
  return out,rows.Err()
 }
 func nullable(v int64)any{if v==0{return nil};return v}
-func validAsk(a AskRequest)bool{return repoPattern.MatchString(a.Repository)&&a.IssueID>=0&&a.PRID>=0&&(a.IssueID>0||a.PRID>0)&&strings.TrimSpace(a.Message)!=""&&len(a.Message)<=512<<10}
+func validAsk(a AskRequest)bool{return repoPattern.MatchString(a.Repository)&&a.IssueID>=0&&a.PRID>=0&&(a.IssueID>0||a.PRID>0)&&strings.TrimSpace(a.Message)!=""&&len(a.Message)<=512<<10&&(a.Model==""||regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`).MatchString(a.Model))&&(a.ReasoningEffort==""||a.ReasoningEffort=="high")}
 
 // Reserve a durable pending state before every external mutation. SQLite
 // uniqueness and a conditional state update also prevent a second process
@@ -210,7 +212,7 @@ func (r *Router) Ask(ctx context.Context,a AskRequest)(AskResult,error){
   saveCtx,cancel:=context.WithTimeout(context.Background(),5*time.Second)
   e=r.save(saveCtx,m,"pending");cancel();if e!=nil{return AskResult{},errPending}
  }
- text,e:=r.backend.Ask(ctx,m.ConversationID,m.ProjectID,m.binding,a.Message)
+ text,e:=r.backend.Ask(ctx,m.ConversationID,m.ProjectID,m.binding,a.Message,a.Model,a.ReasoningEffort)
  if e!=nil||strings.TrimSpace(text)==""{return AskResult{},errPending}
  saveCtx,cancel:=context.WithTimeout(context.Background(),5*time.Second);defer cancel()
  if e=r.save(saveCtx,m,"ready");e!=nil{return AskResult{},errPending}

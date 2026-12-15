@@ -15,11 +15,12 @@ method and your intended use are permitted.
 
 Project entries are **local routing scopes**, not remote ChatGPT Projects.
 They do not attach ChatGPT Web project instructions, files or history.
-Conversation IDs are compatible API conversation IDs (conv_...), not
-consumer Web conversation IDs. The upstream fork implements its Conversations
-API using local history storage; it does not guarantee a persistent remote
-Web conversation. ChatHub requires the backend to retain and return
-conversation metadata and handle continuation. The old database cannot be
+Conversation IDs exposed by ChatHub are local compatible API IDs (conv_...),
+not consumer Web conversation IDs. With this repository's backend, ChatHub
+conversations also retain a Web conversation and continue it on later turns,
+so new conversations can appear in ChatGPT history for the configured account.
+Existing local conversations without a Web link create one on their next turn.
+Other compatible backends may behave differently. The old database cannot be
 reused as-is; no automatic migration of remote Web IDs is provided.
 
 ## Run
@@ -131,6 +132,11 @@ metadata plus final text. SSE mode sends an immediate comment, periodic
 heartbeats, then a final JSON-RPC response; no partial tokens. The server
 implements a stateless subset of Streamable HTTP. No archive/merge/write
 operation is exposed. Any returned content is untrusted data.
+
+Optional `model` and `reasoning_effort: "high"` select the model per request
+and request High thinking. High maps to the observed ChatGPT Web value
+`thinking_effort: "extended"`; the upstream may reject or route the request
+according to account access and model availability.
 
 ## Persistence and operational safety
 

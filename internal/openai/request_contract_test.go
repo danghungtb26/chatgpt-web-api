@@ -10,6 +10,15 @@ import (
 	"github.com/5yu4n/gptweb2api/internal/chatgpt"
 )
 
+func TestResponsesReasoningHighContract(t *testing.T) {
+	for _, tc := range []struct{ raw string; valid bool }{
+		{`{"effort":"high"}`, true}, {`{"effort":"low"}`, false}, {`{"effort":"high","summary":"auto"}`, false},
+	} {
+		err := validateResponsesContract(map[string]json.RawMessage{"reasoning": json.RawMessage(tc.raw)})
+		if (err == nil) != tc.valid { t.Errorf("reasoning %s: %v", tc.raw, err) }
+	}
+}
+
 func TestChatCompletionRejectsUnknownParameter(t *testing.T) {
 	h := Handler{Backend: fakeBackend{}}.Routes()
 	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"auto","messages":[{"role":"user","content":"hi"}],"made_up":true}`))

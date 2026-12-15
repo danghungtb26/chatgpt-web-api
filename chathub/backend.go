@@ -58,7 +58,7 @@ func (b *httpBackend) Create(ctx context.Context,scope,binding string)(string,er
  if e:=b.request(ctx,http.MethodPost,"/conversations",map[string]any{"metadata":metadata},&c);e!=nil{return "",e}
  if !matches(c,"",scope,binding){return "",errUpstream};return c.ID,nil
 }
-func (b *httpBackend) Ask(ctx context.Context,id,scope,binding,message string)(string,error){
+func (b *httpBackend) Ask(ctx context.Context,id,scope,binding,message,model,effort string)(string,error){
  if !validConversation(id){return "",errUpstream}
  var c conversation
  if e:=b.request(ctx,http.MethodGet,"/conversations/"+id,nil,&c);e!=nil{return "",e}
@@ -72,7 +72,8 @@ func (b *httpBackend) Ask(ctx context.Context,id,scope,binding,message string)(s
    Content []struct{Type string `json:"type"`;Text string `json:"text"`} `json:"content"`
   } `json:"output"`
  }
- if e:=b.request(ctx,http.MethodPost,"/responses",map[string]any{"model":b.model,"input":message,"conversation":id,"stream":false},&result);e!=nil{return "",e}
+ if model==""{model=b.model};payload:=map[string]any{"model":model,"input":message,"conversation":id,"stream":false};if effort!=""{payload["reasoning"]=map[string]string{"effort":effort}}
+ if e:=b.request(ctx,http.MethodPost,"/responses",payload,&result);e!=nil{return "",e}
  if result.Status!="completed"||result.ID==""{return "",errUpstream}
  var text strings.Builder
  for _,item:=range result.Output{if item.Type!="message"||item.Role!="assistant"{continue};for _,part:=range item.Content{if part.Type=="output_text"{text.WriteString(part.Text)}}}
