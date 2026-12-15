@@ -21,7 +21,10 @@ type Backend interface {
 	Stream(ctx context.Context, in chatgpt.Request, emit func(chatgpt.Event) error) error
 }
 type Handler struct {
-	Backend               Backend
+	Backend         Backend
+	ProjectProvider interface {
+		Projects(context.Context) ([]chatgpt.Project, error)
+	}
 	APIKey                string
 	ResponseContinuations *ResponseContinuationStore
 	Files                 *FileStore
@@ -39,6 +42,7 @@ func (h Handler) Routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", h.health)
 	mux.HandleFunc("GET /v1/models", h.auth(h.models))
+	mux.HandleFunc("GET /v1/chatgpt/projects", h.auth(h.chatGPTProjects))
 	mux.HandleFunc("GET /v1/models/{model}", h.auth(h.model))
 	mux.HandleFunc("POST /v1/completions", h.auth(h.completions))
 	mux.HandleFunc("POST /v1/chat/completions", h.auth(h.chatCompletions))

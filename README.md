@@ -422,3 +422,10 @@ your account.
 ## License
 
 [MIT](LICENSE)
+
+
+## Optional ChatHub extension
+
+This fork includes a separate [ChatHub companion module](chathub/README.md) for MCP and repository/issue/PR mapping with SQLite. It lists projects from the configured ChatGPT account and verifies project scope for mapped conversations.
+
+The combined Compose deployment starts both the core and ChatHub (`docker compose -f compose.chathub.yaml up -d --build`). See the ChatHub guide for private configuration and port wiring.

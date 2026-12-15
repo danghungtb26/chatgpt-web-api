@@ -21,6 +21,7 @@ import (
 // can be represented faithfully by the ChatGPT Web conversation transport.
 type ResponsesRequest struct {
 	Model              string          `json:"model"`
+	Reasoning          *struct { Effort string `json:"effort"` } `json:"reasoning,omitempty"`
 	Input              any             `json:"input"`
 	Instructions       any             `json:"instructions,omitempty"`
 	Stream             bool            `json:"stream,omitempty"`
@@ -279,14 +280,16 @@ func (h Handler) responses(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_request_error", err.Error())
 		return
 	}
+	var localConversation conversationRecord
 	if localConversationID != "" {
-		conversationTurns, conversationAttachments, err := h.localConversationTurns(r.Context(), localConversationID)
+		conversationTurns, conversationAttachments, record, err := h.localConversationTurns(r.Context(), localConversationID)
 		if err != nil {
 			writeParamError(w, http.StatusBadRequest, "invalid_request_error", "conversation_not_found", "conversation", err.Error())
 			return
 		}
 		turns = append(conversationTurns, turns...)
 		attachments = append(conversationAttachments, attachments...)
+		localConversation = record
 	}
 	if strings.TrimSpace(req.Model) == "" {
 		req.Model = "auto"
@@ -297,6 +300,20 @@ func (h Handler) responses(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	backendReq.Attachments = attachments
+	if req.Reasoning != nil { backendReq.ThinkingEffort = "extended" }
+	if localConversationID != "" && localConversation.Metadata["chathub_binding"] != "" {
+		if hasExplicitWebContinuationHeaders(r) {
+			writeError(w, http.StatusBadRequest, "invalid_request_error", "ChatHub conversation cannot be combined with X-GPTWeb continuation headers")
+			return
+		}
+		historyDisabled := false
+		backendReq.HistoryDisabled = &historyDisabled
+		backendReq.ConversationID = localConversation.WebConversationID
+		backendReq.ParentMessageID = localConversation.WebParentMessageID
+		if strings.HasPrefix(localConversation.Metadata["chathub_scope"], "g-p-") {
+			backendReq.ProjectID = localConversation.Metadata["chathub_scope"]
+		}
+	}
 
 	previousResponseID := strings.TrimSpace(req.PreviousResponseID)
 	if previousResponseID != "" {
@@ -363,7 +380,7 @@ func (h Handler) responses(w http.ResponseWriter, r *http.Request) {
 		slog.Error("response_state_persist_failed", "error", persistErr)
 	}
 	if localConversationID != "" {
-		if err := h.appendResponseConversation(localConversationID, req.Input, text.String()); err != nil {
+		if err := h.appendResponseConversation(localConversationID, req.Input, text.String(), conversationID, assistantMessageID); err != nil {
 			slog.Error("conversation_append_failed", "error", err)
 		}
 	}
@@ -700,7 +717,7 @@ func (h Handler) streamResponse(w http.ResponseWriter, r *http.Request, response
 			slog.Error("response_state_persist_failed", "error", persistErr)
 		}
 		if localConversationID != "" {
-			if err := h.appendResponseConversation(localConversationID, conversationInput, finalText); err != nil {
+			if err := h.appendResponseConversation(localConversationID, conversationInput, finalText, conversationID, assistantMessageID); err != nil {
 				slog.Error("conversation_append_failed", "error", err)
 			}
 		}

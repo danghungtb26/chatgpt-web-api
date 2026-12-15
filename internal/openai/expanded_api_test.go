@@ -149,6 +149,41 @@ func TestConversationItemsAndResponsesIntegration(t *testing.T) {
 	}
 }
 
+func TestChatHubConversationUsesPersistentWebHistory(t *testing.T) {
+	store, err := NewLocalStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	backend := &expandedCaptureBackend{}
+	h := Handler{Backend: backend, Local: store}.Routes()
+	created := httptest.NewRecorder()
+	h.ServeHTTP(created, httptest.NewRequest(http.MethodPost, "/v1/conversations", strings.NewReader(`{"metadata":{"chathub_binding":"test","chathub_scope":"g-p-project"}}`)))
+	var conversation Conversation
+	if created.Code != http.StatusOK {
+		t.Fatalf("create: %d %s", created.Code, created.Body.String())
+	}
+	if err := json.Unmarshal(created.Body.Bytes(), &conversation); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		response := httptest.NewRecorder()
+		body := fmt.Sprintf(`{"model":"auto","conversation":%q,"input":"question"}`, conversation.ID)
+		h.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(body)))
+		if response.Code != http.StatusOK {
+			t.Fatalf("response: %d %s", response.Code, response.Body.String())
+		}
+		if backend.request.HistoryDisabled == nil || *backend.request.HistoryDisabled {
+			t.Fatal("ChatHub history should be enabled")
+		}
+		if backend.request.ProjectID != "g-p-project" {
+			t.Fatalf("missing project: %#v", backend.request)
+		}
+		if i == 1 && (backend.request.ConversationID != "conversation-upstream" || backend.request.ParentMessageID != "assistant-upstream") {
+			t.Fatalf("missing Web continuation: %#v", backend.request)
+		}
+	}
+}
+
 func TestUploadLifecycleStreamsIntoFile(t *testing.T) {
 	root := t.TempDir()
 	store, _ := NewLocalStore(root + "/api")

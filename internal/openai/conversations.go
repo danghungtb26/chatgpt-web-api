@@ -26,7 +26,9 @@ type Conversation struct {
 
 type conversationRecord struct {
 	Conversation
-	Items []ConversationItem `json:"items"`
+	Items              []ConversationItem `json:"items"`
+	WebConversationID  string             `json:"web_conversation_id,omitempty"`
+	WebParentMessageID string             `json:"web_parent_message_id,omitempty"`
 }
 
 type ConversationItem struct {
@@ -432,17 +434,17 @@ func responsesConversationID(raw json.RawMessage) (string, error) {
 	return reference.ID, nil
 }
 
-func (h Handler) localConversationTurns(ctx context.Context, id string) ([]chatgpt.Turn, []chatgpt.Attachment, error) {
+func (h Handler) localConversationTurns(ctx context.Context, id string) ([]chatgpt.Turn, []chatgpt.Attachment, conversationRecord, error) {
 	if h.Local == nil {
-		return nil, nil, errors.New("local conversation storage is not configured")
+		return nil, nil, conversationRecord{}, errors.New("local conversation storage is not configured")
 	}
 	var record conversationRecord
 	ok, err := h.Local.Read(conversationsNamespace, id, &record)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, record, err
 	}
 	if !ok {
-		return nil, nil, errors.New("conversation does not exist or was deleted")
+		return nil, nil, record, errors.New("conversation does not exist or was deleted")
 	}
 	messages := make([]Message, 0, len(record.Items))
 	for _, item := range record.Items {
@@ -451,12 +453,13 @@ func (h Handler) localConversationTurns(ctx context.Context, id string) ([]chatg
 		}
 	}
 	if len(messages) == 0 {
-		return nil, nil, nil
+		return nil, nil, record, nil
 	}
-	return toTurns(ctx, messages)
+	turns, attachments, err := toTurns(ctx, messages)
+	return turns, attachments, record, err
 }
 
-func (h Handler) appendResponseConversation(id string, input any, output string) error {
+func (h Handler) appendResponseConversation(id string, input any, output, webID, parentID string) error {
 	if h.Local == nil {
 		return errors.New("local conversation storage is not configured")
 	}
@@ -476,6 +479,10 @@ func (h Handler) appendResponseConversation(id string, input any, output string)
 			return nil, false, err
 		}
 		record.Items = append(record.Items, items...)
+		if webID != "" && parentID != "" {
+			record.WebConversationID = webID
+			record.WebParentMessageID = parentID
+		}
 		data, err := json.Marshal(record)
 		return data, false, err
 	})

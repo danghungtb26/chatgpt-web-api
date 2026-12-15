@@ -25,6 +25,14 @@ const defaultShutdownTimeout = 15 * time.Second
 
 var shutdownTimeout = defaultShutdownTimeout
 
+type staticCredentials struct {
+	snapshot chatgpt.CredentialSnapshot
+}
+
+func (s staticCredentials) Current(context.Context) (chatgpt.CredentialSnapshot, error) {
+	return s.snapshot, nil
+}
+
 func main() {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
 	if err := run(); err != nil {
@@ -88,7 +96,9 @@ func run() error {
 	accountID := strings.TrimSpace(cfg.ChatGPTAccountID)
 	oauthFile := strings.TrimSpace(os.Getenv("GPTWEB_OAUTH_TOKEN_FILE"))
 	var credentials chatgpt.CredentialSource
-	if oauthFile != "" && accessToken == "" {
+	if accessToken != "" {
+		credentials = staticCredentials{snapshot: chatgpt.CredentialSnapshot{AccessToken: accessToken, AccountID: accountID}}
+	} else if oauthFile != "" {
 		fileCredentials := &chatgpt.FileCredentialSource{
 			Path:              expandHome(oauthFile),
 			AccountIDOverride: accountID,
@@ -195,7 +205,7 @@ func run() error {
 		// history before the large-context layer decides whether to externalize.
 		apiBackend = openai.WithBrowserContinuationReplay(largeContextBackend, responseState)
 	}
-	api := openai.Handler{Backend: apiBackend, APIKey: cfg.APIKey, ResponseContinuations: responseState, Files: fileStore, Local: apiStore}
+	api := openai.Handler{Backend: apiBackend, ProjectProvider: directBackend, APIKey: cfg.APIKey, ResponseContinuations: responseState, Files: fileStore, Local: apiStore}
 	api.ResumeBatches()
 	authMode := authSource(accessToken, oauthFile, cookie)
 	handler := openai.WrapOperations(api.Routes(), openai.OperationsConfig{
