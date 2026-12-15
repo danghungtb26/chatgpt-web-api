@@ -44,17 +44,32 @@ go test ./...
 go run .
 ```
 
-Or, from the repository root, copy chathub/.env.example to a private .env
-and fill the values, then:
+### Combined Compose deployment
+
+From the repository root, create a private .env using chathub/.env.example
+and a separate private .env.gptweb for the core's authorized configuration.
+Set two distinct local service keys, CHATHUB_API_KEY and GPTWEB_API_KEY.
+The latter protects the fork's local compatible API; neither key is an OpenAI
+Platform API key. The core reads its existing configuration from the separate
+file; do not put real credentials in Git. An empty core configuration can
+start the service for liveness checks but is not sufficient for generation.
 
 ```sh
 docker compose -f compose.chathub.yaml up -d --build
+docker compose -f compose.chathub.yaml ps
 ```
 
-The Docker service has no browser. A container cannot access a host-loopback
-backend via its own 127.0.0.1; use a separately reachable trusted HTTPS
-service for this Compose deployment. The optional tunnel profile requires a
-named Cloudflare Tunnel and a private tunnel token. Configure the tunnel
+Two services start by default: gptweb2api (core) and chathub (MCP/REST and
+mapping). ChatHub shares the core's container network namespace so that the
+existing cleartext-loopback-only backend policy is retained. Its backend URL
+and local key are wired by Compose; there is no need to configure
+CHATHUB_BACKEND_URL or CHATHUB_BACKEND_KEY separately in this mode.
+Only ChatHub port 8080 is published on host loopback. Core port 8787 is
+available only within the shared namespace. Each service has a separate
+persistent volume. If recreating the core, use Compose to recreate ChatHub
+as well so the shared namespace stays consistent. Health checks are
+liveness only, not proof of an authenticated or ready upstream.
+The optional tunnel profile requires a named Cloudflare Tunnel and a private tunnel token. Configure the tunnel
 origin as http://mcp-proxy:8081. Only /mcp is proxied. Keep the tunnel
 authenticated, add an Access policy if compatible, and never expose REST
 administration or the backend credential. Start with:
@@ -139,4 +154,4 @@ conflicts, pending-state recovery across restart, auth and MCP SSE, and
 upstream denial. CI runs test, race detector, vet and a Docker build.
 The companion module resolves its SQLite dependency with go mod tidy;
 the initial dependency checksum file must be generated in a networked
-environment and reviewed. No live account tests are included.
+environment and reviewed. No live account tests are included. The combined Compose topology has a configuration and local liveness smoke test in CI; it does not send prompts or use real account credentials.

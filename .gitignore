@@ -1,4 +1,6 @@
 .env
+.env.gptweb
+.env.gptweb.*
 *.cookie
 *.log
 __pycache__/

@@ -427,3 +427,5 @@ your account.
 ## Optional ChatHub extension
 
 This fork includes a separate [ChatHub companion module](chathub/README.md) for MCP and repository/issue/PR mapping with SQLite. It uses an explicitly configured authorized compatible backend and does not change the upstream authentication or transport. Local routing scopes are not remote ChatGPT Projects.
+
+The combined Compose deployment starts both the core and ChatHub (`docker compose -f compose.chathub.yaml up -d --build`). See the ChatHub guide for private configuration and port wiring.

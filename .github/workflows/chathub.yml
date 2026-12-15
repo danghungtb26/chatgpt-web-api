@@ -30,3 +30,29 @@ jobs:
       - run: go vet ./...
       - run: CGO_ENABLED=0 go build -o /tmp/chathub .
       - run: docker build -t chathub:ci .
+  compose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate and start both services without upstream credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          export CHATHUB_API_KEY=ci-local-chathub-key-0000000000000000
+          export GPTWEB_API_KEY=ci-local-core-key-000000000000000000
+          export CHATHUB_PORT=18080
+          export GPTWEB_ENV_FILE=.env.gptweb
+          touch .env.gptweb
+          docker compose -f compose.chathub.yaml config --quiet
+          docker compose -f compose.chathub.yaml up -d --build --wait --wait-timeout 90
+          docker compose -f compose.chathub.yaml exec -T chathub wget -q -O /dev/null http://127.0.0.1:8787/healthz
+          curl --fail --silent http://127.0.0.1:18080/healthz
+          curl --fail --silent -H "Authorization: Bearer ${CHATHUB_API_KEY}" http://127.0.0.1:18080/api/v1/projects
+      - name: Stop services
+        if: always()
+        env:
+          CHATHUB_API_KEY: ci-local-chathub-key-0000000000000000
+          GPTWEB_API_KEY: ci-local-core-key-000000000000000000
+          CHATHUB_PORT: '18080'
+          GPTWEB_ENV_FILE: .env.gptweb
+        run: docker compose -f compose.chathub.yaml down -v

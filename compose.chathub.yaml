@@ -1,24 +1,51 @@
 services:
+  gptweb2api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    env_file:
+      - ${GPTWEB_ENV_FILE:-.env.gptweb}
+    environment:
+      GPTWEB_LISTEN: "127.0.0.1:8787"
+      GPTWEB_API_KEY: "${GPTWEB_API_KEY:?set local core API key}"
+      GPTWEB_UPSTREAM_MAX_RETRIES: "0"
+    ports:
+      # ChatHub shares this network namespace. The core port is not published.
+      - "127.0.0.1:${CHATHUB_PORT:-8080}:8080"
+    volumes:
+      - gptweb-data:/data
+    restart: unless-stopped
+    stop_grace_period: 30s
   chathub:
     build:
       context: ./chathub
+    network_mode: "service:gptweb2api"
+    depends_on:
+      gptweb2api:
+        condition: service_started
+        restart: true
     environment:
       CHATHUB_API_KEY: "${CHATHUB_API_KEY:?set gateway key}"
-      CHATHUB_BACKEND_URL: "${CHATHUB_BACKEND_URL:?set authorized compatible API base URL}"
-      CHATHUB_BACKEND_KEY: "${CHATHUB_BACKEND_KEY:?set backend key}"
-      CHATHUB_MODEL: "${CHATHUB_MODEL:?set model}"
-    ports:
-      - "127.0.0.1:${CHATHUB_PORT:-8080}:8080"
+      CHATHUB_BACKEND_URL: "http://127.0.0.1:8787/v1"
+      CHATHUB_BACKEND_KEY: "${GPTWEB_API_KEY:?set local core API key}"
+      CHATHUB_MODEL: "${CHATHUB_MODEL:-auto}"
     volumes:
       - chathub-data:/data
     restart: unless-stopped
     stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/healthz && wget -q -O /dev/null http://127.0.0.1:8787/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
   mcp-proxy:
     image: nginx:alpine
     profiles: [tunnel]
     volumes:
       - ./chathub/mcp-proxy.conf:/etc/nginx/conf.d/default.conf:ro
-    depends_on: [chathub]
+    depends_on:
+      chathub:
+        condition: service_healthy
     restart: unless-stopped
   cloudflared:
     image: cloudflare/cloudflared:latest
@@ -29,4 +56,5 @@ services:
     depends_on: [mcp-proxy]
     restart: unless-stopped
 volumes:
+  gptweb-data:
   chathub-data:
