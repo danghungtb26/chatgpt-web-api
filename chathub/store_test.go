@@ -2,6 +2,7 @@ package main
 
 import (
  "context"
+ "database/sql"
  "errors"
  "net/http/httptest"
  "path/filepath"
@@ -11,10 +12,10 @@ import (
 
 type fakeBackend struct{creates,asks int; fail bool}
 func (b *fakeBackend) Create(_ context.Context,scope,binding string)(string,error){
- b.creates++;if scope==""||binding==""{return "",errUpstream};return "conv_test",nil
+ b.creates++;if binding==""{return "",errUpstream};return "conv_test",nil
 }
 func (b *fakeBackend) Ask(_ context.Context,id,scope,binding,msg string)(string,error){
- b.asks++;if b.fail{return "",errUpstream};if id!="conv_test"||scope==""||binding==""{return "",errUpstream};return "answer",nil
+ b.asks++;if b.fail{return "",errUpstream};if id!="conv_test"||binding==""{return "",errUpstream};return "answer",nil
 }
 func setup(t *testing.T,b Backend)(*Router,string){
  t.Helper();path:=filepath.Join(t.TempDir(),"mapping.db")
@@ -88,4 +89,46 @@ func TestUnknownProjectAndConflictingMappings(t *testing.T){
  if _,e:=r.Ask(ctx,AskRequest{Repository:"owner/repo",IssueID:1,Message:"one"});e!=nil{t.Fatal(e)}
  if _,e:=r.Ask(ctx,AskRequest{Repository:"owner/repo",PRID:2,Message:"two"});e!=nil{t.Fatal(e)}
  if _,e:=r.Ask(ctx,AskRequest{Repository:"owner/repo",IssueID:1,PRID:2,Message:"merge"});!errors.Is(e,errConflict){t.Fatal(e)}
+}
+
+func TestNoProjectFallback(t *testing.T){
+ b:=&fakeBackend{};r,path:=setup(t,b);ctx:=context.Background()
+ first,e:=r.Ask(ctx,AskRequest{Repository:"owner/unmapped",IssueID:7,Message:"first"})
+ if e!=nil||first.ProjectID!=""||first.State!="ready"{t.Fatalf("unmapped: %+v %v",first,e)}
+ var isNull bool
+ if e=r.db.QueryRow("SELECT project_id IS NULL FROM mappings WHERE id=?",first.ID).Scan(&isNull);e!=nil||!isNull{t.Fatalf("expected SQL NULL: %v",e)}
+ if _,e=r.putRepository(ctx,RepositoryMapping{Repository:"owner/unmapped",ProjectID:"local-erp"});e!=nil{t.Fatal(e)}
+ if e=r.db.Close();e!=nil{t.Fatal(e)}
+ r2,e:=openRouter(path,b);if e!=nil{t.Fatal(e)};defer r2.db.Close()
+ second,e:=r2.Ask(ctx,AskRequest{Repository:"owner/unmapped",IssueID:7,PRID:8,Message:"next"})
+ if e!=nil||second.ID!=first.ID||second.ProjectID!=""||second.ConversationID!=first.ConversationID{t.Fatalf("changed old scope: %+v %v",second,e)}
+ third,e:=r2.Ask(ctx,AskRequest{Repository:"owner/unmapped",IssueID:9,Message:"new"})
+ if e!=nil||third.ProjectID!="local-erp"{t.Fatalf("new scope: %+v %v",third,e)}
+ if b.creates!=2||b.asks!=3{t.Fatal("unexpected backend calls")}
+}
+func TestOptionalProjectMigration(t *testing.T){
+ path:=filepath.Join(t.TempDir(),"legacy.db")
+ db,e:=sql.Open("sqlite",path);if e!=nil{t.Fatal(e)}
+ for _,q:=range []string{
+  "CREATE TABLE projects(id TEXT PRIMARY KEY,name TEXT NOT NULL)",
+  "CREATE TABLE repositories(repository TEXT PRIMARY KEY,project_id TEXT NOT NULL REFERENCES projects(id))",
+  "CREATE TABLE mappings(id INTEGER PRIMARY KEY,repository TEXT NOT NULL,issue_id INTEGER,pr_id INTEGER,project_id TEXT NOT NULL REFERENCES projects(id),conversation_id TEXT NOT NULL DEFAULT '',binding TEXT NOT NULL UNIQUE,state TEXT NOT NULL CHECK(state IN ('pending','ready')),CHECK(issue_id IS NOT NULL OR pr_id IS NOT NULL))",
+  "CREATE UNIQUE INDEX issue_mapping ON mappings(repository,issue_id) WHERE issue_id IS NOT NULL",
+  "CREATE UNIQUE INDEX pr_mapping ON mappings(repository,pr_id) WHERE pr_id IS NOT NULL",
+  "INSERT INTO projects VALUES('erp','ERP')",
+  "INSERT INTO repositories VALUES('owner/old','erp')",
+  "INSERT INTO mappings VALUES(42,'owner/old',1,2,'erp','conv_test','original-binding','ready')",
+  "INSERT INTO mappings VALUES(43,'owner/old',3,NULL,'erp','','pending-binding','pending')",
+ }{if _,e=db.Exec(q);e!=nil{db.Close();t.Fatal(e)}}
+ if e=db.Close();e!=nil{t.Fatal(e)}
+ b:=&fakeBackend{};r,e:=openRouter(path,b);if e!=nil{t.Fatal(e)};defer r.db.Close()
+ ctx:=context.Background()
+ rows,e:=r.mappings(ctx)
+ if e!=nil||len(rows)!=2||rows[0].ID!=42||rows[0].binding!="original-binding"||rows[0].ProjectID!="erp"||rows[1].State!="pending"{t.Fatalf("migration lost data: %+v %v",rows,e)}
+ if _,e=r.Ask(ctx,AskRequest{Repository:"owner/old",IssueID:3,Message:"pending"});!errors.Is(e,errPending){t.Fatal("pending reservation lost")}
+ v,e:=r.Ask(ctx,AskRequest{Repository:"owner/old",PRID:2,Message:"continue"})
+ if e!=nil||v.ID!=42||v.ProjectID!="erp"{t.Fatalf("legacy continuation: %+v %v",v,e)}
+ v,e=r.Ask(ctx,AskRequest{Repository:"owner/new",IssueID:1,Message:"new"})
+ if e!=nil||v.ProjectID!=""{t.Fatalf("new fallback: %+v %v",v,e)}
+ if _,e=r.db.Exec("INSERT INTO mappings(repository,issue_id,binding,state) VALUES('owner/new',1,'duplicate','pending')");e==nil{t.Fatal("unique index not restored")}
 }

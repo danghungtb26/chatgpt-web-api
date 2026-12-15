@@ -78,7 +78,7 @@ administration or the backend credential. Start with:
 docker compose -f compose.chathub.yaml --profile tunnel up -d --build
 ```
 
-## Register a local scope and repository
+## Optional local scope and repository mapping
 
 All endpoints except healthz require Authorization: Bearer plus the local
 CHATHUB_API_KEY. Examples use a generic repository, not existing private data.
@@ -107,6 +107,14 @@ curl -X POST http://127.0.0.1:8080/api/v1/ask \
 - POST /api/v1/ask accepts repository, issue_id and/or pr_id, and message.
   Supplying both IDs links them to one conversation; conflicting links fail.
   Changing repository routing does not change existing conversations.
+  If no project is found for a new repository/issue/PR mapping, ChatHub
+  creates an unscoped conversation automatically. Project registration is
+  optional; its project_id is an empty string in the API response and NULL
+  in SQLite. Existing conversations retain their original scope (including
+  no scope). Explicit PUT of an unknown or ambiguous project still fails.
+  This fallback does not apply to database errors or upstream denials.
+  The old NOT NULL mapping schema is migrated transactionally at startup;
+  back up the SQLite volume before upgrading. No volume reset is required.
 
 ## Codex MCP
 

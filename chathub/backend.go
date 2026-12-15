@@ -53,7 +53,9 @@ func matches(c conversation,id,scope,binding string)bool{
 }
 func (b *httpBackend) Create(ctx context.Context,scope,binding string)(string,error){
  var c conversation
- if e:=b.request(ctx,http.MethodPost,"/conversations",map[string]any{"metadata":map[string]string{"chathub_scope":scope,"chathub_binding":binding}},&c);e!=nil{return "",e}
+ metadata:=map[string]string{"chathub_binding":binding}
+ if scope!=""{metadata["chathub_scope"]=scope}
+ if e:=b.request(ctx,http.MethodPost,"/conversations",map[string]any{"metadata":metadata},&c);e!=nil{return "",e}
  if !matches(c,"",scope,binding){return "",errUpstream};return c.ID,nil
 }
 func (b *httpBackend) Ask(ctx context.Context,id,scope,binding,message string)(string,error){

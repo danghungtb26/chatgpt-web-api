@@ -50,3 +50,29 @@ func TestBackendStopsOnDenial(t *testing.T){
  b,e:=newHTTPBackend(s.URL,"test-key","test-model");if e!=nil{t.Fatal(e)}
  if _,e=b.Create(context.Background(),"scope","binding");e==nil||calls!=1{t.Fatal("denial retried or ignored")}
 }
+
+func TestBackendWithoutProject(t *testing.T){
+ var meta map[string]string
+ s:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+  w.Header().Set("Content-Type","application/json")
+  switch r.Method+" "+r.URL.Path{
+  case "POST /conversations":
+   var p struct{Metadata map[string]string `json:"metadata"`}
+   if json.NewDecoder(r.Body).Decode(&p)!=nil{t.Error("invalid request")}
+   meta=p.Metadata
+   if _,ok:=meta["chathub_scope"];ok{t.Error("project scope must be omitted")}
+   if meta["chathub_binding"]!="binding"{t.Error("binding missing")}
+   _=json.NewEncoder(w).Encode(conversation{ID:"conv_fixture",Metadata:meta})
+  case "GET /conversations/conv_fixture":
+   _=json.NewEncoder(w).Encode(conversation{ID:"conv_fixture",Metadata:meta})
+  case "POST /responses":
+   _,_=w.Write([]byte(`{"id":"resp_1","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"answer"}]}]}`))
+  default:w.WriteHeader(404)
+  }
+ }))
+ defer s.Close()
+ b,e:=newHTTPBackend(s.URL,"test-key","test-model");if e!=nil{t.Fatal(e)}
+ id,e:=b.Create(context.Background(),"","binding");if e!=nil{t.Fatal(e)}
+ answer,e:=b.Ask(context.Background(),id,"","binding","question");if e!=nil||answer!="answer"{t.Fatalf("ask: %s %v",answer,e)}
+ if _,e=b.Ask(context.Background(),id,"wrong","binding","question");e==nil{t.Fatal("wrong scope accepted")}
+}

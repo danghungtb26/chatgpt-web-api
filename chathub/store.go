@@ -73,11 +73,39 @@ func openRouter(path string,b Backend)(*Router,error){
   "PRAGMA foreign_keys=ON",
   "CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY,name TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS repositories(repository TEXT PRIMARY KEY,project_id TEXT NOT NULL REFERENCES projects(id))",
-  "CREATE TABLE IF NOT EXISTS mappings(id INTEGER PRIMARY KEY,repository TEXT NOT NULL,issue_id INTEGER,pr_id INTEGER,project_id TEXT NOT NULL REFERENCES projects(id),conversation_id TEXT NOT NULL DEFAULT '',binding TEXT NOT NULL UNIQUE,state TEXT NOT NULL CHECK(state IN ('pending','ready')),CHECK(issue_id IS NOT NULL OR pr_id IS NOT NULL))",
+  mappingTableSQL,
+ }{if _,e=db.Exec(q);e!=nil{db.Close();return nil,e}}
+ if e=migrateOptionalProject(db);e!=nil{db.Close();return nil,e}
+ return &Router{db:db,backend:b,lease:make(chan struct{},1)},nil
+}
+const mappingTableSQL="CREATE TABLE IF NOT EXISTS mappings(id INTEGER PRIMARY KEY,repository TEXT NOT NULL,issue_id INTEGER,pr_id INTEGER,project_id TEXT REFERENCES projects(id),conversation_id TEXT NOT NULL DEFAULT '',binding TEXT NOT NULL UNIQUE,state TEXT NOT NULL CHECK(state IN ('pending','ready')),CHECK(issue_id IS NOT NULL OR pr_id IS NOT NULL))"
+
+// Upgrade the original NOT NULL project column without discarding mappings.
+// Rebuild and recreate indexes in one transaction; failure rolls everything back.
+func migrateOptionalProject(db *sql.DB)error{
+ tx,e:=db.Begin();if e!=nil{return e};defer tx.Rollback()
+ rows,e:=tx.Query("PRAGMA table_info(mappings)");if e!=nil{return e}
+ found,required:=false,false
+ for rows.Next(){
+  var cid,notnull,pk int;var name,typ string;var def sql.NullString
+  if e=rows.Scan(&cid,&name,&typ,&notnull,&def,&pk);e!=nil{rows.Close();return e}
+  if name=="project_id"{found=true;required=notnull!=0}
+ }
+ e=rows.Err();rows.Close();if e!=nil{return e}
+ if !found{return errors.New("mapping project_id column missing")}
+ if required{
+  for _,q:=range []string{
+   "ALTER TABLE mappings RENAME TO mappings_before_optional_project",
+   mappingTableSQL,
+   "INSERT INTO mappings(id,repository,issue_id,pr_id,project_id,conversation_id,binding,state) SELECT id,repository,issue_id,pr_id,project_id,conversation_id,binding,state FROM mappings_before_optional_project",
+   "DROP TABLE mappings_before_optional_project",
+  }{if _,e=tx.Exec(q);e!=nil{return e}}
+ }
+ for _,q:=range []string{
   "CREATE UNIQUE INDEX IF NOT EXISTS issue_mapping ON mappings(repository,issue_id) WHERE issue_id IS NOT NULL",
   "CREATE UNIQUE INDEX IF NOT EXISTS pr_mapping ON mappings(repository,pr_id) WHERE pr_id IS NOT NULL",
- }{if _,e=db.Exec(q);e!=nil{db.Close();return nil,e}}
- return &Router{db:db,backend:b,lease:make(chan struct{},1)},nil
+ }{if _,e=tx.Exec(q);e!=nil{return e}}
+ return tx.Commit()
 }
 func normRepo(s string)string{return strings.ToLower(strings.TrimSpace(s))}
 func (r *Router) lock(ctx context.Context)error{
@@ -122,7 +150,7 @@ func (r *Router) deleteRepository(ctx context.Context,repo string)error{
  if e:=r.lock(ctx);e!=nil{return e};defer r.unlock()
  _,e:=r.db.ExecContext(ctx,"DELETE FROM repositories WHERE repository=?",repo);return e
 }
-const columns="id,repository,coalesce(issue_id,0),coalesce(pr_id,0),conversation_id,project_id,state,binding"
+const columns="id,repository,coalesce(issue_id,0),coalesce(pr_id,0),conversation_id,coalesce(project_id,''),state,binding"
 func scanMapping(row interface{Scan(...any)error})(Mapping,error){
  var m Mapping;e:=row.Scan(&m.ID,&m.Repository,&m.IssueID,&m.PRID,&m.ConversationID,&m.ProjectID,&m.State,&m.binding);return m,e
 }
@@ -148,10 +176,14 @@ func (r *Router) reserve(ctx context.Context,a AskRequest)(Mapping,error){
  var m Mapping
  if len(found)==0{
   m=Mapping{Repository:a.Repository,IssueID:a.IssueID,PRID:a.PRID,State:"pending"}
-  e=tx.QueryRowContext(ctx,"SELECT project_id FROM repositories WHERE repository=?",a.Repository).Scan(&m.ProjectID)
-  if errors.Is(e,sql.ErrNoRows){return Mapping{},errNotMapped};if e!=nil{return Mapping{},e}
+  // A missing repository/project mapping is valid for a new conversation.
+  // Do not downgrade on database errors or change an existing conversation.
+  e=tx.QueryRowContext(ctx,"SELECT p.id FROM repositories r JOIN projects p ON p.id=r.project_id WHERE r.repository=?",a.Repository).Scan(&m.ProjectID)
+  if e!=nil&&!errors.Is(e,sql.ErrNoRows){return Mapping{},e}
+  var project any
+  if m.ProjectID!=""{project=m.ProjectID}
   var b [16]byte;if _,e=rand.Read(b[:]);e!=nil{return Mapping{},e};m.binding=hex.EncodeToString(b[:])
-  result,e:=tx.ExecContext(ctx,"INSERT INTO mappings(repository,issue_id,pr_id,project_id,binding,state) VALUES(?,?,?,?,?,'pending')",m.Repository,nullable(m.IssueID),nullable(m.PRID),m.ProjectID,m.binding)
+  result,e:=tx.ExecContext(ctx,"INSERT INTO mappings(repository,issue_id,pr_id,project_id,binding,state) VALUES(?,?,?,?,?,'pending')",m.Repository,nullable(m.IssueID),nullable(m.PRID),project,m.binding)
   if e!=nil{return Mapping{},e};m.ID,e=result.LastInsertId();if e!=nil{return Mapping{},e}
  }else{
   m=found[0]
