@@ -36,6 +36,7 @@ type Request struct {
 	Turns           []Turn
 	ConversationID  string
 	ParentMessageID string
+	ProjectID       string
 	Attachments     []Attachment
 	// HistoryDisabled overrides the default temporary-chat behavior when
 	// non-nil. Multi-turn synthesized conversations must set false so the

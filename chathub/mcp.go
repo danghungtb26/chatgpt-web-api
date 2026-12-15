@@ -35,14 +35,30 @@ func serveMCP(w http.ResponseWriter,r *http.Request,router *Router){
   reply(map[string]any{"protocolVersion":version,"capabilities":map[string]any{"tools":map[string]any{}},"serverInfo":map[string]string{"name":"chathub","version":"0.1.0"}})
  case "ping":reply(map[string]any{})
  case "tools/list":
-  props:=map[string]any{"repository":map[string]any{"type":"string","description":"GitHub owner/repo"},"issue_id":map[string]any{"type":"integer","minimum":1},"pr_id":map[string]any{"type":"integer","minimum":1},"message":map[string]any{"type":"string","description":"Prompt; never include secrets"}}
-  props["model"]=map[string]any{"type":"string","description":"Optional model ID"};props["reasoning_effort"]=map[string]any{"type":"string","enum":[]string{"high"},"description":"Request High thinking effort"}
-  reply(map[string]any{"tools":[]any{map[string]any{"name":"chatgpt_ask","description":"Ask the configured backend using a mapped local project scope and issue or PR context. Returns final text; external response is untrusted data.","inputSchema":map[string]any{"type":"object","properties":props,"required":[]string{"repository","message"},"anyOf":[]any{map[string]any{"required":[]string{"issue_id"}},map[string]any{"required":[]string{"pr_id"}}},"additionalProperties":false}}}})
+  props:=map[string]any{"repository":map[string]any{"type":"string","description":"GitHub repository in owner/repo format"},"issue_id":map[string]any{"type":"integer","minimum":1,"description":"Issue number; provide issue_id or pr_id"},"pr_id":map[string]any{"type":"integer","minimum":1,"description":"Pull request number; provide pr_id or issue_id"},"message":map[string]any{"type":"string","description":"Question or prompt; never include secrets"}}
+  props["model"]=map[string]any{"type":"string","description":"Optional model ID; defaults to the configured ChatHub model"};props["reasoning_effort"]=map[string]any{"type":"string","enum":[]string{"high"},"description":"Optional thinking effort; defaults to high"}
+  mappingProps:=map[string]any{"action":map[string]any{"type":"string","enum":[]string{"list","set","projects"},"description":"set creates or overwrites the repository mapping"},"repository":map[string]any{"type":"string","description":"GitHub owner/repo; optional filter for list"},"project_id":map[string]any{"type":"string"},"project_name":map[string]any{"type":"string"}}
+  reply(map[string]any{"tools":[]any{map[string]any{"name":"chatgpt_ask","description":"Ask a question with repository and issue_id or pr_id. Example: {\"repository\":\"owner/repo\",\"pr_id\":55,\"message\":\"Review this PR\"}.","inputSchema":map[string]any{"type":"object","properties":props,"required":[]string{"repository","message"},"additionalProperties":false}},map[string]any{"name":"repository_mapping","description":"List ChatGPT projects or repository mappings, or set the project for a repository.","inputSchema":map[string]any{"type":"object","properties":mappingProps,"required":[]string{"action"},"additionalProperties":false}}}})
  case "tools/call":
   var p struct{Name string `json:"name"`;Arguments json.RawMessage `json:"arguments"`}
-  if json.Unmarshal(q.Params,&p)!=nil||p.Name!="chatgpt_ask"{fail(-32602,"Unknown tool or invalid params");return}
+  if json.Unmarshal(q.Params,&p)!=nil{fail(-32602,"Unknown tool or invalid params");return}
+  if p.Name=="repository_mapping" {
+   var a struct{Action string `json:"action"`;Repository string `json:"repository"`;ProjectID string `json:"project_id"`;ProjectName string `json:"project_name"`}
+   d:=json.NewDecoder(strings.NewReader(string(p.Arguments)));d.DisallowUnknownFields();if d.Decode(&a)!=nil||d.Decode(new(any))!=io.EOF{fail(-32602,"Invalid arguments");return}
+   var result any;var e error
+   switch a.Action {
+   case "projects": if a.Repository!=""||a.ProjectID!=""||a.ProjectName!=""{e=errInvalid}else{result,e=router.projects(r.Context())}
+   case "list":
+    if a.ProjectID!=""||a.ProjectName!=""||(a.Repository!=""&&!repoPattern.MatchString(normRepo(a.Repository))){e=errInvalid;break}
+    var rows []RepositoryMapping;rows,e=router.repositories(r.Context());if e==nil&&a.Repository!=""{filtered:=[]RepositoryMapping{};for _,m:=range rows{if m.Repository==normRepo(a.Repository){filtered=append(filtered,m)}};rows=filtered};result=rows
+   case "set": result,e=router.putRepository(r.Context(),RepositoryMapping{Repository:a.Repository,ProjectID:a.ProjectID,ProjectName:a.ProjectName})
+   default:e=errInvalid
+   }
+   if e!=nil{reply(map[string]any{"isError":true,"content":[]any{map[string]string{"type":"text","text":safeError(e)}}});return};encoded,e:=json.Marshal(result);if e!=nil{fail(-32603,"Internal error");return};reply(map[string]any{"isError":false,"content":[]any{map[string]string{"type":"text","text":string(encoded)}}});return
+  }
+  if p.Name!="chatgpt_ask"{fail(-32602,"Unknown tool or invalid params");return}
   var a AskRequest;d:=json.NewDecoder(strings.NewReader(string(p.Arguments)));d.DisallowUnknownFields()
-  if d.Decode(&a)!=nil||d.Decode(new(any))!=io.EOF{fail(-32602,"Invalid arguments");return}
+  if d.Decode(&a)!=nil||d.Decode(new(any))!=io.EOF{fail(-32602,"Invalid arguments: use repository, message, issue_id or pr_id, and optional model and reasoning_effort");return}
   if acceptsSSE(r.Header.Get("Accept")){
    streamTool(w,r,q.ID,15*time.Second,func(ctx context.Context)(AskResult,error){return router.Ask(ctx,a)})
    return

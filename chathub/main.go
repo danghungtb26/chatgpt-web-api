@@ -43,7 +43,6 @@ func routes(r *Router,key string)http.Handler{
   fn(w,req.WithContext(ctx))
  }}
  mux.HandleFunc("GET /api/v1/projects",protect(func(w http.ResponseWriter,q *http.Request){v,e:=r.projects(q.Context());if e!=nil{routerError(w,e);return};writeJSON(w,200,v)}))
- mux.HandleFunc("PUT /api/v1/projects",protect(func(w http.ResponseWriter,q *http.Request){var p Project;if !decodeBody(w,q,&p){routerError(w,errInvalid);return};v,e:=r.putProject(q.Context(),p);if e!=nil{routerError(w,e);return};writeJSON(w,200,v)}))
  mux.HandleFunc("GET /api/v1/repository-mappings",protect(func(w http.ResponseWriter,q *http.Request){v,e:=r.repositories(q.Context());if e!=nil{routerError(w,e);return};writeJSON(w,200,v)}))
  mux.HandleFunc("PUT /api/v1/repository-mappings",protect(func(w http.ResponseWriter,q *http.Request){var m RepositoryMapping;if !decodeBody(w,q,&m){routerError(w,errInvalid);return};v,e:=r.putRepository(q.Context(),m);if e!=nil{routerError(w,e);return};writeJSON(w,200,v)}))
  mux.HandleFunc("DELETE /api/v1/repository-mappings",protect(func(w http.ResponseWriter,q *http.Request){if e:=r.deleteRepository(q.Context(),q.URL.Query().Get("repository"));e!=nil{routerError(w,e);return};w.WriteHeader(204)}))
@@ -56,7 +55,7 @@ func env(name,fallback string)string{if s:=os.Getenv(name);s!=""{return s};retur
 func main(){
  key:=os.Getenv("CHATHUB_API_KEY")
  if len(strings.TrimSpace(key))<32||strings.ContainsAny(key,"\r\n"){log.Fatal("CHATHUB_API_KEY must contain at least 32 characters")}
- b,e:=newHTTPBackend(os.Getenv("CHATHUB_BACKEND_URL"),os.Getenv("CHATHUB_BACKEND_KEY"),os.Getenv("CHATHUB_MODEL"));if e!=nil{log.Fatal(e)}
+ b,e:=newHTTPBackend(os.Getenv("CHATHUB_BACKEND_URL"),os.Getenv("CHATHUB_BACKEND_KEY"),env("CHATHUB_MODEL","gpt-6-2-thinking"));if e!=nil{log.Fatal(e)}
  if key==b.key{log.Fatal("use separate gateway and backend keys")}
  r,e:=openRouter(env("CHATHUB_DB_PATH","chathub.db"),b);if e!=nil{log.Fatal("could not open mapping database")};defer r.db.Close()
  srv:=&http.Server{Addr:env("CHATHUB_LISTEN","127.0.0.1:8080"),Handler:routes(r,key),ReadHeaderTimeout:5*time.Second,ReadTimeout:15*time.Second,WriteTimeout:26*time.Minute,IdleTimeout:30*time.Second}

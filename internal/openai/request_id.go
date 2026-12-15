@@ -53,7 +53,7 @@ func apiRouteContract(next http.Handler) http.Handler {
 
 func allowedMethods(path string) ([]string, bool) {
 	switch path {
-	case "/healthz", "/v1/models":
+	case "/healthz", "/v1/models", "/v1/chatgpt/projects":
 		return methodsGetHead, true
 	case "/v1/files", "/v1/chat/completions", "/v1/batches":
 		return methodsGetPost, true

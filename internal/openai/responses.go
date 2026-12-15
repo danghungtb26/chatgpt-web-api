@@ -310,6 +310,9 @@ func (h Handler) responses(w http.ResponseWriter, r *http.Request) {
 		backendReq.HistoryDisabled = &historyDisabled
 		backendReq.ConversationID = localConversation.WebConversationID
 		backendReq.ParentMessageID = localConversation.WebParentMessageID
+		if strings.HasPrefix(localConversation.Metadata["chathub_scope"], "g-p-") {
+			backendReq.ProjectID = localConversation.Metadata["chathub_scope"]
+		}
 	}
 
 	previousResponseID := strings.TrimSpace(req.PreviousResponseID)

@@ -219,6 +219,10 @@ func (l *LocalSentinel) fetchRequirements(ctx context.Context, call sentinelCall
 }
 
 func (l *LocalSentinel) fetchConduit(ctx context.Context, call sentinelCall, prepareCtx PrepareContext, timezone string, offsetMin int, integrityHeaders map[string]string) (string, error) {
+	mode := prepareCtx.ConversationMode
+	if len(mode) == 0 {
+		mode = map[string]string{"kind": "primary_assistant"}
+	}
 	payload := map[string]any{
 		"action": coalesceString(prepareCtx.Action, "next"),
 		"client_contextual_info": map[string]any{
@@ -229,7 +233,7 @@ func (l *LocalSentinel) fetchConduit(ctx context.Context, call sentinelCall, pre
 		"client_prepare_dispatch": "conversation",
 		"client_prepare_source":   "chatgpt_web_client",
 		"client_prepare_state":    coalesceString(prepareCtx.ClientPrepareState, "none"),
-		"conversation_mode":       map[string]any{"kind": "primary_assistant"},
+		"conversation_mode":       mode,
 		"local_function_names":    []any{},
 		"model":                   coalesceString(prepareCtx.Model, "auto"),
 		"parent_message_id":       coalesceString(prepareCtx.ParentMessageID, "client-created-root"),

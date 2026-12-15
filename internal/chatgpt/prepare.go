@@ -36,12 +36,16 @@ func buildPrepareContext(in Request, timezone string, timezoneOffsetMin int) Pre
 		conversationID = strings.TrimSpace(in.ConversationID)
 		parentMessageID = strings.TrimSpace(in.ParentMessageID)
 	}
+	mode := map[string]string{"kind": "primary_assistant"}
+	if in.ProjectID != "" {
+		mode = map[string]string{"kind": "gizmo_interaction", "gizmo_id": in.ProjectID}
+	}
 	return PrepareContext{
 		Action:               "next",
 		ClientContextualInfo: map[string]string{"app_name": "chatgpt.com"},
 		ClientPrepareState:   "none",
 		ConversationID:       conversationID,
-		ConversationMode:     map[string]string{"kind": "primary_assistant"},
+		ConversationMode:     mode,
 		Model:                strings.TrimSpace(in.Model),
 		ParentMessageID:      parentMessageID,
 		SupportedEncodings:   []string{"v1"},

@@ -157,7 +157,7 @@ func TestChatHubConversationUsesPersistentWebHistory(t *testing.T) {
 	backend := &expandedCaptureBackend{}
 	h := Handler{Backend: backend, Local: store}.Routes()
 	created := httptest.NewRecorder()
-	h.ServeHTTP(created, httptest.NewRequest(http.MethodPost, "/v1/conversations", strings.NewReader(`{"metadata":{"chathub_binding":"test"}}`)))
+	h.ServeHTTP(created, httptest.NewRequest(http.MethodPost, "/v1/conversations", strings.NewReader(`{"metadata":{"chathub_binding":"test","chathub_scope":"g-p-project"}}`)))
 	var conversation Conversation
 	if created.Code != http.StatusOK {
 		t.Fatalf("create: %d %s", created.Code, created.Body.String())
@@ -174,6 +174,9 @@ func TestChatHubConversationUsesPersistentWebHistory(t *testing.T) {
 		}
 		if backend.request.HistoryDisabled == nil || *backend.request.HistoryDisabled {
 			t.Fatal("ChatHub history should be enabled")
+		}
+		if backend.request.ProjectID != "g-p-project" {
+			t.Fatalf("missing project: %#v", backend.request)
 		}
 		if i == 1 && (backend.request.ConversationID != "conversation-upstream" || backend.request.ParentMessageID != "assistant-upstream") {
 			t.Fatalf("missing Web continuation: %#v", backend.request)

@@ -205,7 +205,7 @@ func run() error {
 		// history before the large-context layer decides whether to externalize.
 		apiBackend = openai.WithBrowserContinuationReplay(largeContextBackend, responseState)
 	}
-	api := openai.Handler{Backend: apiBackend, APIKey: cfg.APIKey, ResponseContinuations: responseState, Files: fileStore, Local: apiStore}
+	api := openai.Handler{Backend: apiBackend, ProjectProvider: directBackend, APIKey: cfg.APIKey, ResponseContinuations: responseState, Files: fileStore, Local: apiStore}
 	api.ResumeBatches()
 	authMode := authSource(accessToken, oauthFile, cookie)
 	handler := openai.WrapOperations(api.Routes(), openai.OperationsConfig{

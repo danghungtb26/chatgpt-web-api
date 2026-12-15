@@ -11,17 +11,17 @@ acquisition, cookie extraction, browser challenge negotiation, anti-bot
 bypass, or automatic retry. Do not configure a backend unless its access
 method and your intended use are permitted.
 
-## Local projects versus ChatGPT Projects
+## ChatGPT Projects
 
-Project entries are **local routing scopes**, not remote ChatGPT Projects.
-They do not attach ChatGPT Web project instructions, files or history.
-Conversation IDs exposed by ChatHub are local compatible API IDs (conv_...),
-not consumer Web conversation IDs. With this repository's backend, ChatHub
-conversations also retain a Web conversation and continue it on later turns,
-so new conversations can appear in ChatGPT history for the configured account.
-Existing local conversations without a Web link create one on their next turn.
-Other compatible backends may behave differently. The old database cannot be
-reused as-is; no automatic migration of remote Web IDs is provided.
+Project lists and repository mapping selection come from the configured ChatGPT
+account. SQLite retains selected project IDs for repository mappings and old
+conversation records. Existing local scope records are not ChatGPT projects.
+
+For a new mapped conversation the backend sends the prompt in ChatGPT
+project interaction mode and verifies the returned conversation project ID.
+It checks the project again before and after each continued turn.
+Existing conversations retain their original scope. This requires the direct
+ChatGPT Web transport; browser relay does not support project conversations.
 
 ## Run
 
@@ -79,21 +79,19 @@ administration or the backend credential. Start with:
 docker compose -f compose.chathub.yaml --profile tunnel up -d --build
 ```
 
-## Optional local scope and repository mapping
+## Repository mapping
 
 All endpoints except healthz require Authorization: Bearer plus the local
 CHATHUB_API_KEY. Examples use a generic repository, not existing private data.
 
 ```sh
-curl -X PUT http://127.0.0.1:8080/api/v1/projects \
- -H "Authorization: Bearer $CHATHUB_API_KEY" \
- -H "Content-Type: application/json" \
- -d '{"project_id":"erp","project_name":"ERP"}'
+curl http://127.0.0.1:8080/api/v1/projects \
+ -H "Authorization: Bearer $CHATHUB_API_KEY"
 
 curl -X PUT http://127.0.0.1:8080/api/v1/repository-mappings \
  -H "Authorization: Bearer $CHATHUB_API_KEY" \
  -H "Content-Type: application/json" \
- -d '{"repository":"owner/repo","project_id":"erp"}'
+ -d '{"repository":"owner/repo","project_id":"g-p-example"}'
 
 curl -X POST http://127.0.0.1:8080/api/v1/ask \
  -H "Authorization: Bearer $CHATHUB_API_KEY" \
@@ -101,18 +99,17 @@ curl -X POST http://127.0.0.1:8080/api/v1/ask \
  -d '{"repository":"owner/repo","issue_id":1,"message":"Summarize this issue"}'
 ```
 
-- GET /api/v1/projects lists local scopes.
+- GET /api/v1/projects lists ChatGPT projects for the configured account.
 - GET /api/v1/repository-mappings lists repository routing.
 - DELETE /api/v1/repository-mappings?repository=owner/repo removes future routing.
 - GET /api/v1/conversation-mappings lists conversation IDs and state.
 - POST /api/v1/ask accepts repository, issue_id and/or pr_id, and message.
   Supplying both IDs links them to one conversation; conflicting links fail.
   Changing repository routing does not change existing conversations.
-  If no project is found for a new repository/issue/PR mapping, ChatHub
-  creates an unscoped conversation automatically. Project registration is
-  optional; its project_id is an empty string in the API response and NULL
-  in SQLite. Existing conversations retain their original scope (including
-  no scope). Explicit PUT of an unknown or ambiguous project still fails.
+  If no repository mapping exists, ChatHub creates an unscoped conversation.
+  Mapping requires an existing ChatGPT project, selected by ID or name.
+  New conversations use the selected ChatGPT Project; existing conversations
+  retain their original scope.
   This fallback does not apply to database errors or upstream denials.
   The old NOT NULL mapping schema is migrated transactionally at startup;
   back up the SQLite volume before upgrading. No volume reset is required.
@@ -133,10 +130,19 @@ heartbeats, then a final JSON-RPC response; no partial tokens. The server
 implements a stateless subset of Streamable HTTP. No archive/merge/write
 operation is exposed. Any returned content is untrusted data.
 
-Optional `model` and `reasoning_effort: "high"` select the model per request
-and request High thinking. High maps to the observed ChatGPT Web value
+`chatgpt_ask` requires `repository`, `message`, and at least one of `pr_id`
+or `issue_id`. For PR 55, use for example
+`{"repository":"owner/repo","pr_id":55,"message":"Review this PR"}`.
+The optional `model` defaults to `CHATHUB_MODEL` (default `gpt-6-2-thinking`),
+and `reasoning_effort` defaults to `high`. High maps to the observed ChatGPT Web value
 `thinking_effort: "extended"`; the upstream may reject or route the request
 according to account access and model availability.
+
+The `repository_mapping` MCP tool supports `action: "projects"` to list
+projects, `action: "list"` to list repository mappings (optionally filtered by
+`repository`), and `action: "set"` with `repository` and `project_id` or
+`project_name` to create a mapping or overwrite the existing mapping for that
+repository. New conversations use the selected ChatGPT Project.
 
 ## Persistence and operational safety
 

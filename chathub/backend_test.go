@@ -54,6 +54,17 @@ func TestBackendForwardsModelAndHighEffort(t *testing.T){
  b,e:=newHTTPBackend(s.URL,"key","auto");if e!=nil{t.Fatal(e)}
  if _,e=b.Ask(context.Background(),"conv_test","","binding","hi","gpt-6.2-sol","high");e!=nil{t.Fatal(e)}
 }
+func TestBackendDefaultsModelAndHighEffort(t *testing.T){
+ s:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+  w.Header().Set("Content-Type","application/json")
+  if r.Method=="GET"{_ = json.NewEncoder(w).Encode(conversation{ID:"conv_test",Metadata:map[string]string{"chathub_binding":"binding"}});return}
+  var p struct{Model string `json:"model"`; Reasoning struct{Effort string `json:"effort"`} `json:"reasoning"`}
+  if json.NewDecoder(r.Body).Decode(&p)!=nil||p.Model!="gpt-6-2-thinking"||p.Reasoning.Effort!="high"{t.Errorf("default model or effort missing: %+v",p)}
+  _,_=w.Write([]byte(`{"id":"resp_1","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"answer"}]}]}`))
+ }));defer s.Close()
+ b,e:=newHTTPBackend(s.URL,"key","gpt-6-2-thinking");if e!=nil{t.Fatal(e)}
+ if _,e=b.Ask(context.Background(),"conv_test","","binding","hi","","");e!=nil{t.Fatal(e)}
+}
 func TestBackendStopsOnDenial(t *testing.T){
  calls:=0
  s:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){calls++;w.WriteHeader(403)}))

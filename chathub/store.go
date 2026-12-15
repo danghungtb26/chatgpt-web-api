@@ -59,6 +59,7 @@ type AskResult struct {
 
 // Backend uses only the authorized service's public compatible contract.
 type Backend interface {
+ Projects(context.Context)([]Project,error)
  Create(context.Context,string,string)(string,error)
  Ask(context.Context,string,string,string,string,string,string)(string,error)
 }
@@ -122,10 +123,7 @@ func (r *Router) putProject(ctx context.Context,p Project)(Project,error){
  return p,e
 }
 func (r *Router) projects(ctx context.Context)([]Project,error){
- rows,e:=r.db.QueryContext(ctx,"SELECT id,name FROM projects ORDER BY id");if e!=nil{return nil,e};defer rows.Close()
- out:=[]Project{}
- for rows.Next(){var p Project;if e=rows.Scan(&p.ID,&p.Name);e!=nil{return nil,e};out=append(out,p)}
- return out,rows.Err()
+ return r.backend.Projects(ctx)
 }
 func (r *Router) putRepository(ctx context.Context,m RepositoryMapping)(RepositoryMapping,error){
  m.Repository=normRepo(m.Repository);m.ProjectName=strings.TrimSpace(m.ProjectName)
@@ -138,8 +136,10 @@ func (r *Router) putRepository(ctx context.Context,m RepositoryMapping)(Reposito
  p:=found[0]
  if m.ProjectName!=""&&m.ProjectName!=p.Name{return m,errConflict}
  m.ProjectID,m.ProjectName=p.ID,p.Name
- _,e=r.db.ExecContext(ctx,"INSERT INTO repositories(repository,project_id) VALUES(?,?) ON CONFLICT(repository) DO UPDATE SET project_id=excluded.project_id",m.Repository,m.ProjectID)
- return m,e
+ tx,e:=r.db.BeginTx(ctx,nil);if e!=nil{return m,e};defer tx.Rollback()
+ if _,e=tx.ExecContext(ctx,"INSERT INTO projects(id,name) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name",p.ID,p.Name);e!=nil{return m,e}
+ if _,e=tx.ExecContext(ctx,"INSERT INTO repositories(repository,project_id) VALUES(?,?) ON CONFLICT(repository) DO UPDATE SET project_id=excluded.project_id",m.Repository,m.ProjectID);e!=nil{return m,e}
+ return m,tx.Commit()
 }
 func (r *Router) repositories(ctx context.Context)([]RepositoryMapping,error){
  rows,e:=r.db.QueryContext(ctx,"SELECT r.repository,p.id,p.name FROM repositories r JOIN projects p ON r.project_id=p.id ORDER BY r.repository");if e!=nil{return nil,e};defer rows.Close()

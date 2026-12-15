@@ -35,6 +35,11 @@ func newHTTPBackend(raw,key,model string)(*httpBackend,error){
 }
 func validConversation(s string)bool{return strings.HasPrefix(s,"conv_")&&len(s)>5&&idPattern.MatchString(s)}
 type conversation struct{ID string `json:"id"`;Metadata map[string]string `json:"metadata"`}
+func (b *httpBackend) Projects(ctx context.Context)([]Project,error){
+ var projects []Project
+ if e:=b.request(ctx,http.MethodGet,"/chatgpt/projects",nil,&projects);e!=nil||projects==nil{return nil,errUpstream}
+ return projects,nil
+}
 func (b *httpBackend) request(ctx context.Context,method,path string,payload,out any)error{
  var body io.Reader
  if payload!=nil{v,e:=json.Marshal(payload);if e!=nil{return errUpstream};body=bytes.NewReader(v)}
@@ -72,7 +77,7 @@ func (b *httpBackend) Ask(ctx context.Context,id,scope,binding,message,model,eff
    Content []struct{Type string `json:"type"`;Text string `json:"text"`} `json:"content"`
   } `json:"output"`
  }
- if model==""{model=b.model};payload:=map[string]any{"model":model,"input":message,"conversation":id,"stream":false};if effort!=""{payload["reasoning"]=map[string]string{"effort":effort}}
+ if model==""{model=b.model};if effort==""{effort="high"};payload:=map[string]any{"model":model,"input":message,"conversation":id,"stream":false,"reasoning":map[string]string{"effort":effort}}
  if e:=b.request(ctx,http.MethodPost,"/responses",payload,&result);e!=nil{return "",e}
  if result.Status!="completed"||result.ID==""{return "",errUpstream}
  var text strings.Builder

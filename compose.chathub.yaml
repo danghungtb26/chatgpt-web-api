@@ -28,7 +28,7 @@ services:
       CHATHUB_API_KEY: "${CHATHUB_API_KEY:?set gateway key}"
       CHATHUB_BACKEND_URL: "http://127.0.0.1:8787/v1"
       CHATHUB_BACKEND_KEY: "${GPTWEB_API_KEY:?set local core API key}"
-      CHATHUB_MODEL: "${CHATHUB_MODEL:-auto}"
+      CHATHUB_MODEL: "${CHATHUB_MODEL:-gpt-6-2-thinking}"
     volumes:
       - chathub-data:/data
     restart: unless-stopped

@@ -154,6 +154,9 @@ func (b BrowserRelayBackend) refreshCredentials(ctx context.Context) error {
 }
 
 func (b BrowserRelayBackend) Stream(ctx context.Context, in Request, emit func(Event) error) error {
+	if in.ProjectID != "" {
+		return fmt.Errorf("browser relay does not support verified ChatGPT project conversations")
+	}
 	if err := b.refreshCredentials(ctx); err != nil {
 		return err
 	}

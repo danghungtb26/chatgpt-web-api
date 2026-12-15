@@ -173,6 +173,11 @@ func New(cfg Config) *Client {
 }
 
 func (c *Client) Stream(ctx context.Context, in Request, emit func(Event) error) error {
+	if in.ProjectID != "" && in.ConversationID != "" {
+		if err := c.verifyProjectConversation(ctx, in.ConversationID, in.ProjectID); err != nil {
+			return err
+		}
+	}
 	if len(in.Attachments) > maxDirectAttachments {
 		return fmt.Errorf("at most %d attachments are supported per turn, got %d", maxDirectAttachments, len(in.Attachments))
 	}
@@ -230,11 +235,11 @@ func (c *Client) Stream(ctx context.Context, in Request, emit func(Event) error)
 				content["content_type"] = "multimodal_text"
 				for _, img := range images {
 					pointer := map[string]any{
-						"content_type": "image_asset_pointer",
+						"content_type":  "image_asset_pointer",
 						"asset_pointer": "file-service://" + img.fileID,
-						"size_bytes":   img.size,
-						"fovea":        nil,
-						"metadata":     map[string]any{"dalle": nil, "gizmo": nil},
+						"size_bytes":    img.size,
+						"fovea":         nil,
+						"metadata":      map[string]any{"dalle": nil, "gizmo": nil},
 					}
 					if img.width > 0 {
 						pointer["width"] = img.width
@@ -312,6 +317,39 @@ func (c *Client) Stream(ctx context.Context, in Request, emit func(Event) error)
 			return err
 		}
 		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+			if in.ProjectID != "" {
+				var events []Event
+				var conversationID string
+				buffered := 0
+				collect := func(event Event) error {
+					buffered += len(event.Text)
+					if buffered > 8<<20 || len(events) >= 100000 {
+						return errors.New("project conversation response too large")
+					}
+					if event.ConversationID != "" {
+						conversationID = event.ConversationID
+					}
+					events = append(events, event)
+					return nil
+				}
+				err = c.consumeConversationStream(ctx, resp.Body, token, cookie, accountID, baseHeaders, turnTraceID, collect)
+				_ = resp.Body.Close()
+				if err != nil {
+					return err
+				}
+				if conversationID == "" || (in.ConversationID != "" && conversationID != in.ConversationID) {
+					return errors.New("project conversation ID could not be verified")
+				}
+				if err = c.verifyProjectConversation(ctx, conversationID, in.ProjectID); err != nil {
+					return err
+				}
+				for _, event := range events {
+					if err = emit(event); err != nil {
+						return err
+					}
+				}
+				return nil
+			}
 			if os.Getenv("GPTWEB_DEBUG_WIRE") == "1" {
 				raw, _ := io.ReadAll(resp.Body)
 				_ = resp.Body.Close()
@@ -635,7 +673,13 @@ func buildConversationPayload(in Request, timezone string, timezoneOffsetMin int
 	if continuing {
 		payload["conversation_id"] = strings.TrimSpace(in.ConversationID)
 	}
-	if in.ThinkingEffort != "" { payload["thinking_effort"] = in.ThinkingEffort }
+	if in.ProjectID != "" {
+		payload["gizmo_id"] = in.ProjectID
+		payload["conversation_mode"] = map[string]any{"kind": "gizmo_interaction", "gizmo_id": in.ProjectID}
+	}
+	if in.ThinkingEffort != "" {
+		payload["thinking_effort"] = in.ThinkingEffort
+	}
 	return payload
 }
 
